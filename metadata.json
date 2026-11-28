@@ -1,0 +1,6 @@
+{
+  "name": "Multiplexed Accessibility Terminal & WebGL Mesh",
+  "description": "High-contrast accessible terminal workstation featuring WebGL 6-axis recursive fractal geometry, screen reader speech telemetry, tripane and unified HTMX matrix layouts, and universal joiner mesh API command pipelines.",
+  "requestFramePermissions": ["microphone"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

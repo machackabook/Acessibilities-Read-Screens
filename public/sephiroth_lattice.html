@@ -1,0 +1,426 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Graphed Sephiroth Lattice</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        html, body {
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            background-color: #030712;
+            cursor: grab;
+            user-select: none;
+            -webkit-user-select: none;
+        }
+        body:active {
+            cursor: grabbing;
+        }
+        canvas {
+            width: 100%;
+            height: 100%;
+            display: block;
+        }
+    </style>
+</head>
+<body>
+    <canvas id="sephiroth-canvas"></canvas>
+
+    <script>
+        const canvas = document.getElementById('sephiroth-canvas');
+        const ctx = canvas.getContext('2d');
+
+        // --- 10 Canonical Sephirot + Da'at 3D Coordinates & Color Attributes ---
+        const SEPHIROT = [
+            { id: 1, name: "Keter", hebrew: "כתר", x: 0, y: -3.2, z: 0, radius: 24, color: "#ffffff", glow: "rgba(255, 255, 255, 0.95)", title: "Crown" },
+            { id: 2, name: "Chokhmah", hebrew: "חכמה", x: 1.55, y: -2.35, z: 0.45, radius: 20, color: "#7dd3fc", glow: "rgba(56, 189, 248, 0.9)", title: "Wisdom" },
+            { id: 3, name: "Binah", hebrew: "בינה", x: -1.55, y: -2.35, z: -0.45, radius: 20, color: "#f43f5e", glow: "rgba(244, 63, 94, 0.9)", title: "Understanding" },
+            { id: 11, name: "Da'at", hebrew: "דעת", x: 0, y: -1.55, z: 0, radius: 14, color: "#a855f7", glow: "rgba(168, 85, 247, 0.75)", isHidden: true, title: "Knowledge" },
+            { id: 4, name: "Chesed", hebrew: "חסד", x: 1.6, y: -0.5, z: 0.35, radius: 19, color: "#38bdf8", glow: "rgba(14, 165, 233, 0.9)", title: "Mercy" },
+            { id: 5, name: "Gevurah", hebrew: "גבורה", x: -1.6, y: -0.5, z: -0.35, radius: 19, color: "#ef4444", glow: "rgba(239, 68, 68, 0.9)", title: "Severity" },
+            { id: 6, name: "Tiferet", hebrew: "תפארת", x: 0, y: 0.35, z: 0, radius: 25, color: "#fbbf24", glow: "rgba(245, 158, 11, 0.95)", title: "Beauty" },
+            { id: 7, name: "Netzach", hebrew: "נצח", x: 1.55, y: 1.45, z: 0.25, radius: 18, color: "#10b981", glow: "rgba(16, 185, 129, 0.9)", title: "Victory" },
+            { id: 8, name: "Hod", hebrew: "הוד", x: -1.55, y: 1.45, z: -0.25, radius: 18, color: "#f97316", glow: "rgba(249, 115, 22, 0.9)", title: "Splendor" },
+            { id: 9, name: "Yesod", hebrew: "יסוד", x: 0, y: 2.3, z: 0, radius: 21, color: "#c084fc", glow: "rgba(192, 132, 252, 0.9)", title: "Foundation" },
+            { id: 10, name: "Malkhut", hebrew: "מלכות", x: 0, y: 3.4, z: 0, radius: 23, color: "#e2e8f0", glow: "rgba(226, 232, 240, 0.9)", title: "Kingdom" }
+        ];
+
+        // --- The 22 Canonical Paths (Channels) connecting the Sephirot ---
+        const PATHS = [
+            [1, 2], [1, 3], [1, 6], [1, 11],
+            [2, 3], [2, 4], [2, 6], [2, 11],
+            [3, 5], [3, 6], [3, 11],
+            [4, 5], [4, 6], [4, 7],
+            [5, 6], [5, 8],
+            [6, 7], [6, 8], [6, 9], [6, 11],
+            [7, 8], [7, 9], [7, 10],
+            [8, 9], [8, 10],
+            [9, 10]
+        ];
+
+        // --- Metatron's Cube Outer Geodesic Sacred Ring Angles ---
+        const SACRED_VERTICES = [];
+        const SACRED_RING_COUNT = 12;
+        const SACRED_RADIUS = 3.65;
+        for (let i = 0; i < SACRED_RING_COUNT; i++) {
+            const angle = (i * Math.PI * 2) / SACRED_RING_COUNT;
+            SACRED_VERTICES.push({
+                x: Math.cos(angle) * SACRED_RADIUS,
+                y: Math.sin(angle) * SACRED_RADIUS,
+                z: Math.sin(angle * 2) * 0.4
+            });
+        }
+
+        // --- State ---
+        let width = 0;
+        let height = 0;
+        let rotationX = 0.22;
+        let rotationY = 0.15;
+        let zoom = 1.0;
+        let isDragging = false;
+        let prevMouseX = 0;
+        let prevMouseY = 0;
+        let timeOffset = 0;
+
+        // Energy pulse photons traveling along the 22 paths
+        const PHOTONS = [];
+        for (let i = 0; i < 44; i++) {
+            const pathIndex = Math.floor(Math.random() * PATHS.length);
+            PHOTONS.push({
+                pathIndex,
+                progress: Math.random(),
+                speed: 0.003 + Math.random() * 0.005,
+                direction: Math.random() > 0.5 ? 1 : -1,
+                size: 2 + Math.random() * 2
+            });
+        }
+
+        function resize() {
+            const dpr = window.devicePixelRatio || 1;
+            width = window.innerWidth;
+            height = window.innerHeight;
+            canvas.width = Math.floor(width * dpr);
+            canvas.height = Math.floor(height * dpr);
+            ctx.scale(dpr, dpr);
+        }
+        window.addEventListener('resize', resize);
+        resize();
+
+        // Mouse Drag Interaction (Pure visual rotate, NO UI)
+        window.addEventListener('mousedown', e => {
+            isDragging = true;
+            prevMouseX = e.clientX;
+            prevMouseY = e.clientY;
+        });
+
+        window.addEventListener('mousemove', e => {
+            if (!isDragging) return;
+            const dx = e.clientX - prevMouseX;
+            const dy = e.clientY - prevMouseY;
+            rotationY += dx * 0.006;
+            rotationX += dy * 0.006;
+            prevMouseX = e.clientX;
+            prevMouseY = e.clientY;
+        });
+
+        window.addEventListener('mouseup', () => isDragging = false);
+
+        // Touch Drag & Pinch
+        let touchStartDist = 0;
+        let initialZoom = 1.0;
+
+        window.addEventListener('touchstart', e => {
+            if (e.touches.length === 1) {
+                isDragging = true;
+                prevMouseX = e.touches[0].clientX;
+                prevMouseY = e.touches[0].clientY;
+            } else if (e.touches.length === 2) {
+                isDragging = false;
+                touchStartDist = Math.hypot(
+                    e.touches[0].clientX - e.touches[1].clientX,
+                    e.touches[0].clientY - e.touches[1].clientY
+                );
+                initialZoom = zoom;
+            }
+        });
+
+        window.addEventListener('touchmove', e => {
+            if (isDragging && e.touches.length === 1) {
+                const dx = e.touches[0].clientX - prevMouseX;
+                const dy = e.touches[0].clientY - prevMouseY;
+                rotationY += dx * 0.006;
+                rotationX += dy * 0.006;
+                prevMouseX = e.touches[0].clientX;
+                prevMouseY = e.touches[0].clientY;
+            } else if (e.touches.length === 2 && touchStartDist > 0) {
+                const dist = Math.hypot(
+                    e.touches[0].clientX - e.touches[1].clientX,
+                    e.touches[0].clientY - e.touches[1].clientY
+                );
+                zoom = Math.max(0.4, Math.min(3.0, initialZoom * (dist / touchStartDist)));
+            }
+        });
+
+        window.addEventListener('touchend', () => {
+            isDragging = false;
+            touchStartDist = 0;
+        });
+
+        // Wheel Zoom
+        window.addEventListener('wheel', e => {
+            e.preventDefault();
+            const delta = e.deltaY < 0 ? 0.08 : -0.08;
+            zoom = Math.max(0.4, Math.min(3.0, zoom + delta));
+        }, { passive: false });
+
+        // Double click resets angle
+        window.addEventListener('dblclick', () => {
+            rotationX = 0.22;
+            rotationY = 0.15;
+            zoom = 1.0;
+        });
+
+        // --- 3D Projection Engine ---
+        function project3D(x, y, z, cx, cy, scale) {
+            // Rotate Y
+            const cosY = Math.cos(rotationY);
+            const sinY = Math.sin(rotationY);
+            const x1 = x * cosY - z * sinY;
+            const z1 = x * sinY + z * cosY;
+
+            // Rotate X
+            const cosX = Math.cos(rotationX);
+            const sinX = Math.sin(rotationX);
+            const y2 = y * cosX - z1 * sinX;
+            const z2 = y * sinX + z1 * cosX;
+
+            // Perspective
+            const cameraDistance = 9.0;
+            const fov = 750 * zoom;
+            const pz = z2 + cameraDistance;
+            const factor = pz > 0.1 ? fov / pz : 0;
+
+            return {
+                x: cx + x1 * factor * (scale / 100),
+                y: cy + y2 * factor * (scale / 100),
+                z: z2,
+                scaleFactor: factor / 80
+            };
+        }
+
+        // --- Main Animation Render Loop ---
+        function render() {
+            timeOffset += 0.012;
+
+            // Clear full viewport to obsidian void
+            ctx.fillStyle = '#030712';
+            ctx.fillRect(0, 0, width, height);
+
+            const cx = width / 2;
+            const cy = height / 2;
+            const baseScale = Math.min(width, height) / 10;
+
+            // 1. Draw Sacred Metatron & Sierpinski Background Geometry
+            ctx.save();
+            ctx.lineWidth = 0.8;
+            const projectedSacred = SACRED_VERTICES.map(v => project3D(v.x, v.y, v.z, cx, cy, baseScale));
+
+            // Outer rings
+            ctx.strokeStyle = 'rgba(56, 189, 248, 0.08)';
+            ctx.beginPath();
+            for (let i = 0; i < projectedSacred.length; i++) {
+                const next = projectedSacred[(i + 1) % projectedSacred.length];
+                ctx.moveTo(projectedSacred[i].x, projectedSacred[i].y);
+                ctx.lineTo(next.x, next.y);
+            }
+            ctx.stroke();
+
+            // Metatron internal chords
+            ctx.strokeStyle = 'rgba(244, 63, 94, 0.04)';
+            ctx.beginPath();
+            for (let i = 0; i < projectedSacred.length; i += 2) {
+                for (let j = i + 2; j < projectedSacred.length; j += 2) {
+                    ctx.moveTo(projectedSacred[i].x, projectedSacred[i].y);
+                    ctx.lineTo(projectedSacred[j].x, projectedSacred[j].y);
+                }
+            }
+            ctx.stroke();
+            ctx.restore();
+
+            // Project all Sephirot nodes
+            const nodeMap = new Map();
+            const projectedNodes = SEPHIROT.map(s => {
+                const p = project3D(s.x, s.y, s.z, cx, cy, baseScale);
+                const obj = { ...s, px: p.x, py: p.y, pz: p.z, scaleFactor: p.scaleFactor };
+                nodeMap.set(s.id, obj);
+                return obj;
+            });
+
+            // 2. Draw The Three Pillars (Background Guide Beams)
+            ctx.save();
+            ctx.setLineDash([4, 6]);
+            ctx.lineWidth = 1;
+
+            // Pillar of Severity (Left: 3, 5, 8)
+            const n3 = nodeMap.get(3);
+            const n8 = nodeMap.get(8);
+            if (n3 && n8) {
+                ctx.strokeStyle = 'rgba(239, 68, 68, 0.18)';
+                ctx.beginPath();
+                ctx.moveTo(n3.px, n3.py - 30);
+                ctx.lineTo(n8.px, n8.py + 30);
+                ctx.stroke();
+            }
+
+            // Pillar of Mercy (Right: 2, 4, 7)
+            const n2 = nodeMap.get(2);
+            const n7 = nodeMap.get(7);
+            if (n2 && n7) {
+                ctx.strokeStyle = 'rgba(56, 189, 248, 0.18)';
+                ctx.beginPath();
+                ctx.moveTo(n2.px, n2.py - 30);
+                ctx.lineTo(n7.px, n7.py + 30);
+                ctx.stroke();
+            }
+
+            // Middle Pillar of Equilibrium (Center: 1, 11, 6, 9, 10)
+            const n1 = nodeMap.get(1);
+            const n10 = nodeMap.get(10);
+            if (n1 && n10) {
+                ctx.strokeStyle = 'rgba(251, 191, 36, 0.22)';
+                ctx.beginPath();
+                ctx.moveTo(n1.px, n1.py - 40);
+                ctx.lineTo(n10.px, n10.py + 40);
+                ctx.stroke();
+            }
+            ctx.setLineDash([]);
+            ctx.restore();
+
+            // 3. Draw The 22 Connecting Paths
+            PATHS.forEach(([idA, idB], index) => {
+                const a = nodeMap.get(idA);
+                const b = nodeMap.get(idB);
+                if (!a || !b) return;
+
+                const isDaatPath = (idA === 11 || idB === 11);
+
+                // Path gradient
+                const grad = ctx.createLinearGradient(a.px, a.py, b.px, b.py);
+                if (isDaatPath) {
+                    grad.addColorStop(0, 'rgba(168, 85, 247, 0.15)');
+                    grad.addColorStop(1, 'rgba(168, 85, 247, 0.15)');
+                } else {
+                    grad.addColorStop(0, a.glow.replace('0.9', '0.45').replace('0.95', '0.45'));
+                    grad.addColorStop(0.5, 'rgba(255, 255, 255, 0.35)');
+                    grad.addColorStop(1, b.glow.replace('0.9', '0.45').replace('0.95', '0.45'));
+                }
+
+                ctx.save();
+                ctx.strokeStyle = grad;
+                ctx.lineWidth = isDaatPath ? 1.2 : 2.0;
+                if (isDaatPath) ctx.setLineDash([3, 5]);
+
+                ctx.beginPath();
+                ctx.moveTo(a.px, a.py);
+                ctx.lineTo(b.px, b.py);
+                ctx.stroke();
+                ctx.restore();
+            });
+
+            // 4. Draw Traveling Photons along Paths
+            PHOTONS.forEach(photon => {
+                photon.progress += photon.speed * photon.direction;
+                if (photon.progress > 1) photon.progress = 0;
+                if (photon.progress < 0) photon.progress = 1;
+
+                const [idA, idB] = PATHS[photon.pathIndex];
+                const a = nodeMap.get(idA);
+                const b = nodeMap.get(idB);
+                if (!a || !b) return;
+
+                const px = a.px + (b.px - a.px) * photon.progress;
+                const py = a.py + (b.py - a.py) * photon.progress;
+
+                ctx.save();
+                ctx.fillStyle = '#ffffff';
+                ctx.shadowColor = '#38bdf8';
+                ctx.shadowBlur = 8;
+                ctx.beginPath();
+                ctx.arc(px, py, photon.size * zoom, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.restore();
+            });
+
+            // 5. Draw the 10 Sephirot Spheres + Da'at (Sorted by Z-depth for 3D realism)
+            projectedNodes.sort((a, b) => a.pz - b.pz);
+
+            projectedNodes.forEach(node => {
+                const r = node.radius * node.scaleFactor * zoom * 0.9;
+                const pulse = Math.sin(timeOffset * 2 + node.id) * 2;
+                const currentRadius = Math.max(6, r + pulse);
+
+                ctx.save();
+
+                // Outer Halo Glow
+                const glowGrad = ctx.createRadialGradient(
+                    node.px, node.py, currentRadius * 0.2,
+                    node.px, node.py, currentRadius * 2.5
+                );
+                glowGrad.addColorStop(0, node.glow);
+                glowGrad.addColorStop(0.5, node.glow.replace(/[\d\.]+\)$/, '0.25)'));
+                glowGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+
+                ctx.fillStyle = glowGrad;
+                ctx.beginPath();
+                ctx.arc(node.px, node.py, currentRadius * 2.5, 0, Math.PI * 2);
+                ctx.fill();
+
+                // Sphere Body
+                const sphereGrad = ctx.createRadialGradient(
+                    node.px - currentRadius * 0.3, node.py - currentRadius * 0.3, currentRadius * 0.1,
+                    node.px, node.py, currentRadius
+                );
+                sphereGrad.addColorStop(0, '#ffffff');
+                sphereGrad.addColorStop(0.35, node.color);
+                sphereGrad.addColorStop(1, '#090d16');
+
+                ctx.fillStyle = sphereGrad;
+                ctx.beginPath();
+                ctx.arc(node.px, node.py, currentRadius, 0, Math.PI * 2);
+                ctx.fill();
+
+                // Ring Border
+                ctx.strokeStyle = node.isHidden ? 'rgba(168, 85, 247, 0.7)' : 'rgba(255, 255, 255, 0.75)';
+                ctx.lineWidth = node.isHidden ? 1.5 : 2;
+                if (node.isHidden) ctx.setLineDash([2, 3]);
+                ctx.stroke();
+
+                // Concentric Sacred Rings
+                ctx.strokeStyle = node.glow.replace(/[\d\.]+\)$/, '0.5)');
+                ctx.lineWidth = 1;
+                ctx.beginPath();
+                ctx.arc(node.px, node.py, currentRadius * 1.35, 0, Math.PI * 2);
+                ctx.stroke();
+
+                // Center Core Sparkle
+                ctx.fillStyle = '#ffffff';
+                ctx.beginPath();
+                ctx.arc(node.px, node.py, 2.5, 0, Math.PI * 2);
+                ctx.fill();
+
+                ctx.restore();
+            });
+
+            requestAnimationFrame(render);
+        }
+
+        requestAnimationFrame(render);
+    </script>
+</body>
+</html>

@@ -1,0 +1,571 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Raw WebGL Six-Axis Sierpinski - Centered Viewpanel (0.0.0.0 Origin)</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        body, html {
+            width: 100%;
+            height: 100%;
+            background-color: #030712;
+            overflow: hidden;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            font-family: monospace;
+            user-select: none;
+        }
+        #frame-stage {
+            position: relative;
+            width: 100%;
+            height: 100%;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+        }
+        canvas {
+            width: 100%;
+            height: 100%;
+            display: block;
+        }
+        /* HUD Floating Controls */
+        .hud-controls {
+            position: absolute;
+            top: 10px;
+            right: 12px;
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            z-index: 40;
+            background: rgba(3, 7, 18, 0.85);
+            border: 1px solid rgba(56, 189, 248, 0.3);
+            border-radius: 6px;
+            padding: 4px 8px;
+            backdrop-filter: blur(8px);
+            font-size: 11px;
+            color: #38bdf8;
+        }
+        .hud-btn {
+            background: rgba(15, 23, 42, 0.9);
+            border: 1px solid rgba(56, 189, 248, 0.4);
+            color: #7dd3fc;
+            padding: 2px 7px;
+            border-radius: 4px;
+            cursor: pointer;
+            font-size: 11px;
+            font-family: monospace;
+            transition: all 0.15s ease;
+        }
+        .hud-btn:hover {
+            background: #0284c7;
+            color: #fff;
+            border-color: #38bdf8;
+        }
+        .hud-label {
+            font-size: 10px;
+            color: #94a3b8;
+            letter-spacing: 0.5px;
+        }
+        /* Center Crosshair marking 0.0.0.0 */
+        .center-crosshair {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            width: 44px;
+            height: 44px;
+            pointer-events: none;
+            z-index: 20;
+        }
+        .center-crosshair::before {
+            content: '';
+            position: absolute;
+            top: 50%;
+            left: 0;
+            right: 0;
+            height: 1px;
+            background: rgba(56, 189, 248, 0.45);
+        }
+        .center-crosshair::after {
+            content: '';
+            position: absolute;
+            left: 50%;
+            top: 0;
+            bottom: 0;
+            width: 1px;
+            background: rgba(56, 189, 248, 0.45);
+        }
+        .center-reticle-ring {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            width: 18px;
+            height: 18px;
+            border: 1px dashed rgba(56, 189, 248, 0.6);
+            border-radius: 50%;
+            pointer-events: none;
+        }
+        .origin-badge {
+            position: absolute;
+            top: calc(50% + 14px);
+            left: calc(50% + 14px);
+            background: rgba(3, 7, 18, 0.9);
+            border: 1px solid rgba(56, 189, 248, 0.4);
+            border-radius: 3px;
+            padding: 2px 6px;
+            font-size: 9px;
+            color: #38bdf8;
+            pointer-events: none;
+            white-space: nowrap;
+            z-index: 25;
+            box-shadow: 0 0 10px rgba(56, 189, 248, 0.2);
+        }
+    </style>
+</head>
+<body>
+    <div id="frame-stage">
+        <canvas id="webgl-canvas"></canvas>
+        <div class="center-crosshair" aria-hidden="true">
+            <div class="center-reticle-ring"></div>
+        </div>
+        <div class="origin-badge" id="origin-badge">ORIGIN [0, 0, 0, 0] // 50% ANCHOR</div>
+
+        <!-- On-screen Scale Zoom & Ratio Controls -->
+        <div class="hud-controls">
+            <span class="hud-label">ZOOM:</span>
+            <span id="zoom-readout" style="font-weight:bold; min-width: 44px;">100%</span>
+            <button class="hud-btn" id="btn-zoom-out" title="Zoom Out (-)">−</button>
+            <button class="hud-btn" id="btn-zoom-in" title="Zoom In (+)">+</button>
+            <button class="hud-btn" id="btn-auto-fit" title="Auto Scale to exact perfect ratio size to fit screen and resolution" style="color: #4ade80; border-color: #22c55e;">AUTO FIT</button>
+            <button class="hud-btn" id="btn-reset-zoom" title="Reset to standard 1.0x ratio">RESET</button>
+        </div>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('webgl-canvas');
+        const gl = canvas.getContext('webgl');
+        const zoomReadout = document.getElementById('zoom-readout');
+
+        if (!gl) {
+            console.error('WebGL not supported');
+            document.body.innerHTML = '<p style="color: white; font-family: monospace; padding: 20px;">WebGL is not supported in this browser.</p>';
+        }
+
+        // --- Vector3 Class ---
+        class Vector3 {
+            constructor(x = 0, y = 0, z = 0) {
+                this.x = x;
+                this.y = y;
+                this.z = z;
+            }
+            clone() {
+                return new Vector3(this.x, this.y, this.z);
+            }
+            add(v) {
+                this.x += v.x;
+                this.y += v.y;
+                this.z += v.z;
+                return this;
+            }
+            multiplyScalar(s) {
+                this.x *= s;
+                this.y *= s;
+                this.z *= s;
+                return this;
+            }
+            divideScalar(s) {
+                this.x /= s;
+                this.y /= s;
+                this.z /= s;
+                return this;
+            }
+            dot(v) {
+                return this.x * v.x + this.y * v.y + this.z * v.z;
+            }
+        }
+
+        const sierpinskiLinePositions = [];
+        const fractalFaceCenters = []; 
+        const fractalEdgePoints = [];  
+
+        // Build Six-Axis Sierpinski with origin (0, 0, 0)
+        function buildSixSierpinski(center, size, depth) {
+            const baseAxes = [
+                new Vector3(1, 0, 0), new Vector3(-1, 0, 0),
+                new Vector3(0, 1, 0), new Vector3(0, -1, 0),
+                new Vector3(0, 0, 1), new Vector3(0, 0, -1)
+            ];
+
+            if (depth === 0) {
+                const localVertices = baseAxes.map(axis => axis.clone().multiplyScalar(size).add(center));
+
+                for (let i = 0; i < baseAxes.length; i++) {
+                    for (let j = i + 1; j < baseAxes.length; j++) {
+                        if (baseAxes[i].dot(baseAxes[j]) === 0) {
+                            sierpinskiLinePositions.push(localVertices[i].x, localVertices[i].y, localVertices[i].z);
+                            sierpinskiLinePositions.push(localVertices[j].x, localVertices[j].y, localVertices[j].z);
+                        }
+                    }
+                }
+
+                const triangularFaceCombinations = [
+                    [0, 2, 4], [0, 2, 5], [0, 3, 4], [0, 3, 5], 
+                    [1, 2, 4], [1, 2, 5], [1, 3, 4], [1, 3, 5]  
+                ];
+
+                triangularFaceCombinations.forEach(combination => {
+                    const centroid = new Vector3()
+                        .add(localVertices[combination[0]])
+                        .add(localVertices[combination[1]])
+                        .add(localVertices[combination[2]])
+                        .divideScalar(3);
+                    fractalFaceCenters.push(centroid.x, centroid.y, centroid.z);
+                });
+
+                const edgeCombinations = [
+                    [0, 2], [0, 3], [0, 4], [0, 5],
+                    [1, 2], [1, 3], [1, 4], [1, 5],
+                    [2, 4], [2, 5], [3, 4], [3, 5]
+                ];
+
+                edgeCombinations.forEach(edge => {
+                    const midpoint = new Vector3()
+                        .add(localVertices[edge[0]])
+                        .add(localVertices[edge[1]])
+                        .divideScalar(2);
+                    fractalEdgePoints.push(midpoint.x, midpoint.y, midpoint.z);
+                });
+                return;
+            }
+
+            const nextSize = size * 0.5;
+            baseAxes.forEach(axis => {
+                buildSixSierpinski(axis.clone().multiplyScalar(size * 0.5).add(center), nextSize, depth - 1);
+            });
+        }
+
+        const FRACTAL_SIZE = 2.5;
+        buildSixSierpinski(new Vector3(0, 0, 0), FRACTAL_SIZE, 3);
+
+        // --- Shaders ---
+        const vsSource = `
+            attribute vec3 aPosition;
+            uniform mat4 uMVP;
+            void main() {
+                gl_Position = uMVP * vec4(aPosition, 1.0);
+                gl_PointSize = 3.0;
+            }
+        `;
+
+        const fsSource = `
+            precision mediump float;
+            uniform vec4 uColor;
+            void main() {
+                gl_FragColor = uColor;
+            }
+        `;
+
+        function createShader(glCtx, type, source) {
+            const shader = glCtx.createShader(type);
+            glCtx.shaderSource(shader, source);
+            glCtx.compileShader(shader);
+            if (!glCtx.getShaderParameter(shader, glCtx.COMPILE_STATUS)) {
+                console.error(glCtx.getShaderInfoLog(shader));
+                glCtx.deleteShader(shader);
+                return null;
+            }
+            return shader;
+        }
+
+        const vertexShader = createShader(gl, gl.VERTEX_SHADER, vsSource);
+        const fragmentShader = createShader(gl, gl.FRAGMENT_SHADER, fsSource);
+
+        const program = gl.createProgram();
+        gl.attachShader(program, vertexShader);
+        gl.attachShader(program, fragmentShader);
+        gl.linkProgram(program);
+        gl.useProgram(program);
+
+        const aPosition = gl.getAttribLocation(program, 'aPosition');
+        const uMVP = gl.getUniformLocation(program, 'uMVP');
+        const uColor = gl.getUniformLocation(program, 'uColor');
+
+        function createStaticBuffer(glCtx, data) {
+            const buffer = glCtx.createBuffer();
+            glCtx.bindBuffer(glCtx.ARRAY_BUFFER, buffer);
+            glCtx.bufferData(glCtx.ARRAY_BUFFER, new Float32Array(data), glCtx.STATIC_DRAW);
+            return buffer;
+        }
+
+        const lineBuffer = createStaticBuffer(gl, sierpinskiLinePositions);
+        const faceBuffer = createStaticBuffer(gl, fractalFaceCenters);
+        const edgeBuffer = createStaticBuffer(gl, fractalEdgePoints);
+
+        function getPerspectiveMatrix(fovy, aspect, near, far) {
+            const f = 1.0 / Math.tan(fovy / 2);
+            const nf = 1 / (near - far);
+            return [
+                f / aspect, 0, 0, 0,
+                0, f, 0, 0,
+                0, 0, (far + near) * nf, -1,
+                0, 0, (2 * far * near) * nf, 0
+            ];
+        }
+
+        function multiplyMatrices(a, b) {
+            const out = new Array(16);
+            for (let row = 0; row < 4; row++) {
+                for (let col = 0; col < 4; col++) {
+                    let sum = 0;
+                    for (let i = 0; i < 4; i++) {
+                        sum += a[row * 4 + i] * b[i * 4 + col];
+                    }
+                    out[row * 4 + col] = sum;
+                }
+            }
+            return out;
+        }
+
+        // Canonical state: NO drifting motion, anchored origin 0.0.0.0
+        let rotationX = 0.4;
+        let rotationY = 0.5;
+        let isDragging = false;
+        let prevMouseX = 0;
+        let prevMouseY = 0;
+
+        // Auto-scale zoom state
+        let userZoomScale = 1.0;
+        let isAutoFitActive = true;
+
+        // Calculate exact perfect camera distance to fit screen and resolution
+        function getOptimalDistance() {
+            const aspect = gl.canvas.width / gl.canvas.height;
+            const fovRad = (45 * Math.PI) / 180;
+            const halfTan = Math.tan(fovRad / 2);
+
+            // Bounding radius with safety margin
+            const boundingRadius = FRACTAL_SIZE * 1.35;
+            const distVertical = boundingRadius / halfTan;
+            const distHorizontal = boundingRadius / (halfTan * Math.max(0.4, aspect));
+
+            const baseDist = Math.max(distVertical, distHorizontal);
+            return baseDist / userZoomScale;
+        }
+
+        function updateZoomDisplay() {
+            if (zoomReadout) {
+                zoomReadout.textContent = `${Math.round(userZoomScale * 100)}%`;
+                if (isAutoFitActive) {
+                    zoomReadout.style.color = '#4ade80';
+                } else {
+                    zoomReadout.style.color = '#38bdf8';
+                }
+            }
+        }
+
+        // Zoom Control Listeners
+        document.getElementById('btn-zoom-in')?.addEventListener('click', () => {
+            userZoomScale = Math.min(3.5, userZoomScale + 0.15);
+            isAutoFitActive = false;
+            updateZoomDisplay();
+        });
+
+        document.getElementById('btn-zoom-out')?.addEventListener('click', () => {
+            userZoomScale = Math.max(0.35, userZoomScale - 0.15);
+            isAutoFitActive = false;
+            updateZoomDisplay();
+        });
+
+        document.getElementById('btn-auto-fit')?.addEventListener('click', () => {
+            userZoomScale = 1.0;
+            isAutoFitActive = true;
+            updateZoomDisplay();
+        });
+
+        document.getElementById('btn-reset-zoom')?.addEventListener('click', () => {
+            userZoomScale = 1.0;
+            rotationX = 0.4;
+            rotationY = 0.5;
+            isAutoFitActive = true;
+            updateZoomDisplay();
+        });
+
+        // Mouse Wheel Zoom
+        window.addEventListener('wheel', e => {
+            e.preventDefault();
+            const delta = e.deltaY < 0 ? 0.08 : -0.08;
+            userZoomScale = Math.max(0.35, Math.min(3.5, userZoomScale + delta));
+            isAutoFitActive = false;
+            updateZoomDisplay();
+        }, { passive: false });
+
+        // Touch Pinch Zoom & Drag
+        let initialPinchDistance = null;
+        let initialZoom = 1.0;
+
+        window.addEventListener('touchstart', e => {
+            if (e.touches.length === 1) {
+                isDragging = true;
+                prevMouseX = e.touches[0].clientX;
+                prevMouseY = e.touches[0].clientY;
+            } else if (e.touches.length === 2) {
+                isDragging = false;
+                initialPinchDistance = Math.hypot(
+                    e.touches[0].clientX - e.touches[1].clientX,
+                    e.touches[0].clientY - e.touches[1].clientY
+                );
+                initialZoom = userZoomScale;
+            }
+        });
+
+        window.addEventListener('touchmove', e => {
+            if (isDragging && e.touches.length === 1) {
+                const deltaX = e.touches[0].clientX - prevMouseX;
+                const deltaY = e.touches[0].clientY - prevMouseY;
+                rotationY += deltaX * 0.005;
+                rotationX += deltaY * 0.005;
+                prevMouseX = e.touches[0].clientX;
+                prevMouseY = e.touches[0].clientY;
+            } else if (e.touches.length === 2 && initialPinchDistance) {
+                const currentDist = Math.hypot(
+                    e.touches[0].clientX - e.touches[1].clientX,
+                    e.touches[0].clientY - e.touches[1].clientY
+                );
+                const scale = currentDist / initialPinchDistance;
+                userZoomScale = Math.max(0.35, Math.min(3.5, initialZoom * scale));
+                isAutoFitActive = false;
+                updateZoomDisplay();
+            }
+        });
+
+        window.addEventListener('touchend', () => {
+            isDragging = false;
+            initialPinchDistance = null;
+        });
+
+        // Mouse Drag to inspect
+        window.addEventListener('mousedown', e => {
+            if (e.target.tagName === 'BUTTON') return;
+            isDragging = true;
+            prevMouseX = e.clientX;
+            prevMouseY = e.clientY;
+        });
+
+        window.addEventListener('mousemove', e => {
+            if (!isDragging) return;
+            const deltaX = e.clientX - prevMouseX;
+            const deltaY = e.clientY - prevMouseY;
+            rotationY += deltaX * 0.005;
+            rotationX += deltaY * 0.005;
+            prevMouseX = e.clientX;
+            prevMouseY = e.clientY;
+        });
+
+        window.addEventListener('mouseup', () => isDragging = false);
+
+        // Resize with devicePixelRatio auto-resolution adaptation
+        function resize() {
+            const dpr = window.devicePixelRatio || 1;
+            canvas.width = Math.floor(window.innerWidth * dpr);
+            canvas.height = Math.floor(window.innerHeight * dpr);
+            gl.viewport(0, 0, gl.canvas.width, gl.canvas.height);
+            updateZoomDisplay();
+        }
+        window.addEventListener('resize', resize);
+        resize();
+
+        // Listen for postMessage from parent iframe container
+        window.addEventListener('message', e => {
+            if (e.data?.type === 'SET_SCALE_ZOOM') {
+                userZoomScale = Number(e.data.zoom) || 1.0;
+                isAutoFitActive = Boolean(e.data.autoFit);
+                updateZoomDisplay();
+            } else if (e.data?.type === 'RESET_ORIGIN') {
+                rotationX = 0.4;
+                rotationY = 0.5;
+                userZoomScale = 1.0;
+                isAutoFitActive = true;
+                updateZoomDisplay();
+            }
+        });
+
+        function render() {
+            // ZERO DRIFT: Static rotation unless user manually drags
+            gl.clearColor(0.011, 0.027, 0.071, 1.0); // #030712
+            gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+            gl.enable(gl.DEPTH_TEST);
+            gl.enable(gl.BLEND);
+            gl.blendFunc(gl.SRC_ALPHA, gl.ONE);
+
+            // Origin (0, 0, 0, 0) strictly anchored to center of screen
+            const aspect = gl.canvas.width / gl.canvas.height;
+            const projection = getPerspectiveMatrix(45 * Math.PI / 180, aspect, 0.1, 100);
+
+            const cosX = Math.cos(rotationX);
+            const sinX = Math.sin(rotationX);
+            const cosY = Math.cos(rotationY);
+            const sinY = Math.sin(rotationY);
+
+            const rotXMat = [
+                1, 0, 0, 0,
+                0, cosX, -sinX, 0,
+                0, sinX, cosX, 0,
+                0, 0, 0, 1
+            ];
+
+            const rotYMat = [
+                cosY, 0, sinY, 0,
+                0, 1, 0, 0,
+                -sinY, 0, cosY, 0,
+                0, 0, 0, 1
+            ];
+
+            // Camera translated along Z with exact auto-calculated distance for perfect ratio fit
+            const currentDist = getOptimalDistance();
+            const translationMat = [
+                1, 0, 0, 0,
+                0, 1, 0, 0,
+                0, 0, 1, -currentDist,
+                0, 0, 0, 1
+            ];
+
+            let modelView = multiplyMatrices(rotXMat, rotYMat);
+            modelView = multiplyMatrices(translationMat, modelView);
+            const mvp = multiplyMatrices(projection, modelView);
+
+            gl.uniformMatrix4fv(uMVP, false, new Float32Array(mvp));
+            gl.enableVertexAttribArray(aPosition);
+
+            // 1. Draw Lines (Cyan Layer)
+            gl.bindBuffer(gl.ARRAY_BUFFER, lineBuffer);
+            gl.vertexAttribPointer(aPosition, 3, gl.FLOAT, false, 0, 0);
+            gl.uniform4f(uColor, 0.02, 0.71, 0.83, 0.55);
+            gl.drawArrays(gl.LINES, 0, sierpinskiLinePositions.length / 3);
+
+            // 2. Draw Face Centers (Pink Layer)
+            gl.bindBuffer(gl.ARRAY_BUFFER, faceBuffer);
+            gl.vertexAttribPointer(aPosition, 3, gl.FLOAT, false, 0, 0);
+            gl.uniform4f(uColor, 0.96, 0.25, 0.37, 0.95);
+            gl.drawArrays(gl.POINTS, 0, fractalFaceCenters.length / 3);
+
+            // 3. Draw Edge Midpoints (Emerald Layer)
+            gl.bindBuffer(gl.ARRAY_BUFFER, edgeBuffer);
+            gl.vertexAttribPointer(aPosition, 3, gl.FLOAT, false, 0, 0);
+            gl.uniform4f(uColor, 0.06, 0.73, 0.51, 0.95);
+            gl.drawArrays(gl.POINTS, 0, fractalEdgePoints.length / 3);
+
+            requestAnimationFrame(render);
+        }
+
+        requestAnimationFrame(render);
+        updateZoomDisplay();
+    </script>
+</body>
+</html>

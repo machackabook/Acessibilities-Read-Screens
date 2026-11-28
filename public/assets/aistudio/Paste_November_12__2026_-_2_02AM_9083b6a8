@@ -1,0 +1,854 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Multiplexed Accessibility Terminal & WebGL Fractal Canvas</title>
+    <style>
+        /* Base Setup & High-Contrast Enforcement */
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+        }
+
+        body, html {
+            width: 100%;
+            height: 100%;
+            background-color: #000000;
+            color: #ffffff;
+            font-family: 'Courier New', Courier, monospace;
+            overflow: hidden;
+            transition: background 0.3s ease, color 0.3s ease;
+        }
+
+        /* Master Viewport Management Workspace Matrix */
+        #masterWorkspace {
+            position: relative;
+            width: 100vw;
+            height: 100vh;
+            background: #000000;
+        }
+
+        /* WebGL Background Canvas Layer */
+        #webgl-canvas {
+            position: absolute;
+            inset: 0;
+            width: 100%;
+            height: 100%;
+            z-index: 1;
+            display: block;
+            pointer-events: none; /* Allows click-through to terminal panes unless screensaver is active */
+            opacity: 0.3; /* Base background accent blend */
+            transition: opacity 0.5s ease;
+        }
+
+        /* TRIPANE MODE GRID STYLES */
+        #tripaneGrid {
+            position: relative;
+            display: flex;
+            flex-direction: column;
+            width: 100%;
+            height: 100%;
+            z-index: 10;
+            transition: all 0.5s cubic-bezier(0.1, 0.9, 0.2, 1);
+        }
+
+        .top-split-region {
+            display: flex;
+            flex-direction: row;
+            width: 100%;
+            height: 65vh;
+            transition: all 0.5s cubic-bezier(0.1, 0.9, 0.2, 1);
+        }
+
+        .terminal-pane {
+            display: flex;
+            flex-direction: column;
+            background-color: rgba(0, 0, 0, 0.85);
+            padding: 16px;
+            position: relative;
+            overflow: hidden;
+            transition: border 0.2s ease, background-color 0.3s ease, transform 0.5s ease, opacity 0.5s ease;
+            border: 1px solid #111111;
+        }
+
+        #codexPane { width: 50%; border-right: 2px solid #222222; transform-origin: left center; }
+        #geminiPane { width: 50%; transform-origin: right center; }
+        #amazonQPane { width: 100%; height: 35vh; transform-origin: bottom center; }
+
+        /* Document Viewer Dwell Popup Menu Component */
+        #docDwellViewer {
+            position: absolute;
+            top: 45px;
+            left: 16px;
+            width: 320px;
+            max-height: 240px;
+            background: #020617;
+            border: 2px solid #38bdf8;
+            border-radius: 4px;
+            padding: 12px;
+            font-size: 11px;
+            line-height: 1.4;
+            color: #94a3b8;
+            overflow-y: auto;
+            z-index: 1000;
+            display: none;
+            box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.7);
+        }
+
+        #docDwellViewer.locked {
+            border-color: #ef4444;
+        }
+
+        .pane-title-interactive {
+            cursor: pointer;
+            display: inline-block;
+            text-decoration: underline dotted #38bdf8;
+        }
+
+        /* UNMERGED SINGLE PANEL MODE STYLES */
+        #unifiedSinglePanel {
+            position: absolute;
+            inset: 0;
+            width: 100%;
+            height: 100%;
+            background-color: rgba(15, 23, 42, 1);
+            display: none;
+            flex-direction: column;
+            padding: 24px;
+            z-index: 5000;
+            transition: all 0.3s ease;
+        }
+
+        /* Dual-Sided Panel Layout (Code / Media) */
+        .panel-container-body {
+            flex-grow: 1;
+            display: flex;
+            position: relative;
+            width: 100%;
+            height: 100%;
+            background: #05050a;
+            border: 2px solid #333333;
+            border-radius: 8px;
+            overflow: hidden;
+        }
+
+        .pane-side {
+            position: absolute;
+            inset: 0;
+            width: 100%;
+            height: 100%;
+            display: flex;
+            flex-direction: column;
+            padding: 16px;
+            transition: opacity 0.3s ease, transform 0.4s ease;
+        }
+
+        #codeEditorSide {
+            z-index: 10;
+            opacity: 1;
+            transform: scale(1);
+        }
+
+        #mediaPreviewSide {
+            z-index: 5;
+            opacity: 0;
+            transform: scale(0.95);
+            pointer-events: none;
+            background: #000000;
+        }
+
+        /* Active Toggle Visibility State Classes */
+        .side-active {
+            opacity: 1 !important;
+            transform: scale(1) !important;
+            pointer-events: auto !important;
+            z-index: 20 !important;
+        }
+        .side-inactive {
+            opacity: 0 !important;
+            transform: scale(0.95) !important;
+            pointer-events: none !important;
+            z-index: 5 !important;
+        }
+
+        /* Component Styling Guidelines */
+        .pane-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            border-bottom: 1px solid #222222;
+            padding-bottom: 8px;
+            margin-bottom: 12px;
+            font-size: 12px;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+        }
+
+        .terminal-scrollback {
+            flex-grow: 1;
+            overflow-y: auto;
+            margin-bottom: 10px;
+            display: flex;
+            flex-direction: column;
+            justify-content: flex-end;
+        }
+
+        .log-row {
+            font-size: 14px;
+            line-height: 1.5;
+            white-space: pre-wrap;
+            word-break: break-all;
+            margin-top: 4px;
+            transition: opacity 0.2s ease, color 0.2s ease;
+        }
+
+        .input-wrapper {
+            display: flex;
+            align-items: center;
+            border-top: 1px solid #222222;
+            padding-top: 8px;
+        }
+
+        .terminal-prompt { font-weight: bold; margin-right: 8px; font-size: 14px; }
+        .terminal-input-buffer {
+            flex-grow: 1;
+            background: transparent;
+            border: none;
+            outline: none;
+            color: #ffffff;
+            font-family: monospace;
+            font-size: 14px;
+        }
+
+        /* Interactive Code Textarea Element */
+        #codeEditorArea {
+            width: 100%;
+            flex-grow: 1;
+            background: #000000;
+            color: #38bdf8;
+            border: 1px solid #222222;
+            padding: 12px;
+            font-family: monospace;
+            font-size: 14px;
+            resize: none;
+            outline: none;
+        }
+
+        /* HTML Live Media Target Viewport */
+        #mediaViewportFrame {
+            width: 100%;
+            flex-grow: 1;
+            background: #ffffff;
+            color: #000000;
+            border: 1px solid #333333;
+            border-radius: 4px;
+            overflow: auto;
+            padding: 12px;
+        }
+
+        /* MODULATION STATES & GRADIENT ALTERATIONS */
+        .gradient-theme-active {
+            background: linear-gradient(135deg, #1e1b4b 0%, #0f172a 50%, #020617 100%) !important;
+        }
+        .gradient-pane-active {
+            background-color: rgba(30, 41, 59, 0.4) !important;
+            border-color: #334155 !important;
+        }
+        .text-brightened {
+            text-shadow: 0 0 8px rgba(255, 255, 255, 0.6);
+        }
+    </style>
+</head>
+<body>
+
+    <!-- MASTER WORKSPACE VIEWPORT ENVELOPE -->
+    <div id="masterWorkspace">
+
+        <!-- CORE HARDWARE ACCELERATED WEBGL FRACTAL PIPELINE -->
+        <canvas id="webgl-canvas"></canvas>
+
+        <!-- LAYER A: STANDARD TRIPANE VIEWPORT LAYER -->
+        <div id="tripaneGrid">
+            <div class="top-split-region">
+                <!-- Codex Pane Window -->
+                <section id="codexPane" class="terminal-pane">
+                    <div class="pane-header">
+                        <span id="codexTitleLabel" class="pane-title-interactive" style="color: #38bdf8; font-weight: bold;">Codex Instance</span>
+                        <span style="color: #555;">127.0.0.1:8080</span>
+                    </div>
+                    
+                    <!-- Document Hover Viewer Anchor -->
+                    <div id="docDwellViewer">
+                        <p style="color: #38bdf8; font-weight: bold; margin-bottom: 4px; text-transform: uppercase;">[Loaded Document Metadata]</p>
+                        <p style="margin-bottom: 6px;">File: <span style="color: #fff;">system_specification.md</span></p>
+                        <hr style="border: 0; border-top: 1px solid #222; margin-bottom: 6px;">
+                        <p>This layout operates a WebGL six-axis recursive algorithm. Use WASD/Arrows to modify space trajectories. Quadrant selection clicks route execution cursors into separate input nodes instantly.</p>
+                    </div>
+
+                    <div id="codexScroll" class="terminal-scrollback" role="log" aria-live="assertive" aria-atomic="false"></div>
+                    <div class="input-wrapper">
+                        <span class="terminal-prompt" style="color: #38bdf8;">codex:$</span>
+                        <input type="text" id="codexIn" class="terminal-input-buffer" autocomplete="off" spellcheck="false">
+                    </div>
+                </section>
+
+                <!-- Gemini Pane Window with Jules Module -->
+                <section id="geminiPane" class="terminal-pane">
+                    <div class="pane-header">
+                        <span style="color: #a78bfa; font-weight: bold;">Gemini w/ Jules</span>
+                        <span style="color: #555;">127.0.0.1</span>
+                    </div>
+                    <div id="geminiScroll" class="terminal-scrollback" role="log" aria-live="assertive" aria-atomic="false"></div>
+                    <div class="input-wrapper">
+                        <span class="terminal-prompt" style="color: #a78bfa;">gemini:#</span>
+                        <input type="text" id="geminiIn" class="terminal-input-buffer" autocomplete="off" spellcheck="false">
+                    </div>
+                </section>
+            </div>
+
+            <!-- Amazon Q Bottom Panel Area -->
+            <section id="amazonQPane" class="terminal-pane">
+                <div id="amazonQScroll" class="terminal-scrollback" role="log" aria-live="assertive" aria-atomic="false"></div>
+                <div class="input-wrapper">
+                    <span class="terminal-prompt" style="color: #f97316;">amazonq:></span>
+                    <input type="text" id="amazonQIn" class="terminal-input-buffer" autocomplete="off" spellcheck="false">
+                </div>
+            </section>
+        </div>
+
+        <!-- LAYER B: UNMERGED INTEGRATED UNIFIED SINGLE PANEL COMPONENT -->
+        <div id="unifiedSinglePanel">
+            <div class="pane-header">
+                <span id="unifiedPanelTitle" style="color: #22c55e; font-weight: bold; font-size: 14px;">Unified Streaming Matrix Canvas (Merged Pipeline Active)</span>
+                <span style="color: #666; font-size: 11px;">MAPPED LAYER: HTMX 4.0 SIDE A PANE | MULTIPLEX ROUTED</span>
+            </div>
+            
+            <div class="panel-container-body">
+                <!-- CODE DISPATCH SIDE -->
+                <div id="codeEditorSide" class="pane-side">
+                    <p style="color: #64748b; font-size: 11px; margin-bottom: 6px;">[CODE EDITOR MODE] - Paste or write custom deployment HTML layout syntax below:</p>
+                    <textarea id="codeEditorArea" spellcheck="false"><!-- Insert code execution mock vectors here -->
+<div style="padding: 24px; text-align: center; font-family: sans-serif;">
+   <h1 style="color: #4f46e5; margin-bottom: 8px;">HTMX 4.0 Side A Stream Target</h1>
+   <p style="color: #334155; font-size: 14px;">Dynamic asset layout compiled and verified successfully via client-side workspace loops.</p>
+   <button style="margin-top: 16px; padding: 8px 16px; background: #4f46e5; color: white; border: none; border-radius: 4px; cursor: pointer;" onclick="alert('HTMX Event Stream Intercept Triggered')">Verify Event Route</button>
+</div></textarea>
+                    <p style="color: #475569; font-size: 10px; margin-top: 6px; font-style: italic;">Hotkey Reminder: Press Ctrl+Shift+F twice rapidly to cross-compile and swap into the Live Media Preview pane view.</p>
+                </div>
+
+                <!-- LIVE MEDIA DISPLAY CANVAS INTERACTIVE SIDE -->
+                <div id="mediaPreviewSide" class="pane-side">
+                    <p style="color: #64748b; font-size: 11px; margin-bottom: 6px;">[HTMX 4.0 SIDE A PREVIEW RUNTIME] - Compiled Element Viewport Output:</p>
+                    <div id="mediaViewportFrame"></div>
+                </div>
+            </div>
+        </div>
+
+    </div>
+
+    <!-- CONTROL RUNTIME ARCHITECTURE SCRIPT OPERATIONS -->
+    <script>
+        // Core State Parameters
+        let globalPrivacyState = false;
+        let globalDockState = false;
+        let lGradientThemeState = false;
+        let backgroundOpacityLevel = 1.0;
+        let textBrightnessLevel = 1.0;
+        let panelsUnmerged = false;
+        let activePanelSide = 'code'; 
+
+        // Inactivity/Screensaver Metrics
+        let lastUserActivityTime = Date.now();
+        let screensaverActive = false;
+        const INACTIVITY_THRESHOLD = 30000; // 30 seconds
+
+        // Dwell Hover Viewer Lock Metrics
+        let dwellTimeoutToken = null;
+        let isDwellViewerLocked = false;
+
+        // Multi-Press Timing Metrics Tracker Registry
+        let lastPPressTime = 0;
+        let lastFPressTime = 0;
+
+        // Element Selection References
+        const workspace = document.getElementById('masterWorkspace');
+        const tripaneGrid = document.getElementById('tripaneGrid');
+        const unifiedSinglePanel = document.getElementById('unifiedSinglePanel');
+        const glCanvas = document.getElementById('webgl-canvas');
+        const codexLabel = document.getElementById('codexTitleLabel');
+        const dwellViewer = document.getElementById('docDwellViewer');
+        
+        const panes = {
+            codex: document.getElementById('codexPane'),
+            gemini: document.getElementById('geminiPane'),
+            amazonq: document.getElementById('amazonQPane')
+        };
+
+        const scrolls = {
+            codex: document.getElementById('codexScroll'),
+            gemini: document.getElementById('geminiScroll'),
+            amazonq: document.getElementById('amazonQScroll')
+        };
+
+        const inputs = {
+            codex: document.getElementById('codexIn'),
+            gemini: document.getElementById('geminiIn'),
+            amazonq: document.getElementById('amazonQIn')
+        };
+
+        // --- Vector3 Class Implementation ---
+        class Vector3 {
+            constructor(x = 0, y = 0, z = 0) { this.x = x; this.y = y; this.z = z; }
+            clone() { return new Vector3(this.x, this.y, this.z); }
+            add(v) { this.x += v.x; this.y += v.y; this.z += v.z; return this; }
+            multiplyScalar(s) { this.x *= s; this.y *= s; this.z *= s; return this; }
+            divideScalar(s) { this.x /= s; this.y /= s; this.z /= s; return this; }
+            dot(v) { return this.x * v.x + this.y * v.y + this.z * v.z; }
+        }
+
+        // --- Fractal Generation Arrays ---
+        const sierpinskiLinePositions = [];
+        const fractalFaceCenters = []; 
+        const fractalEdgePoints = [];  
+
+        function buildSixSierpinski(center, size, depth) {
+            const baseAxes = [
+                new Vector3(1, 0, 0), new Vector3(-1, 0, 0),
+                new Vector3(0, 1, 0), new Vector3(0, -1, 0),
+                new Vector3(0, 0, 1), new Vector3(0, 0, -1)
+            ];
+
+            if (depth === 0) {
+                const localVertices = baseAxes.map(axis => axis.clone().multiplyScalar(size).add(center));
+                for (let i = 0; i < baseAxes.length; i++) {
+                    for (let j = i + 1; j < baseAxes.length; j++) {
+                        if (baseAxes[i].dot(baseAxes[j]) === 0) {
+                            sierpinskiLinePositions.push(localVertices[i].x, localVertices[i].y, localVertices[i].z);
+                            sierpinskiLinePositions.push(localVertices[j].x, localVertices[j].y, localVertices[j].z);
+                        }
+                    }
+                }
+                const triangularFaceCombinations = [
+                    [0, 2, 4], [0, 2, 5], [0, 3, 4], [0, 3, 5], 
+                    [1, 2, 4], [1, 2, 5], [1, 3, 4], [1, 3, 5]  
+                ];
+                triangularFaceCombinations.forEach(combination => {
+                    const centroid = new Vector3().add(localVertices[combination[0]]).add(localVertices[combination[1]]).add(localVertices[combination[2]]).divideScalar(3);
+                    fractalFaceCenters.push(centroid.x, centroid.y, centroid.z);
+                });
+                const edgeCombinations = [
+                    [0, 2], [0, 3], [0, 4], [0, 5], [1, 2], [1, 3], [1, 4], [1, 5], [2, 4], [2, 5], [3, 4], [3, 5]
+                ];
+                edgeCombinations.forEach(edge => {
+                    const midpoint = new Vector3().add(localVertices[edge[0]]).add(localVertices[edge[1]]).divideScalar(2);
+                    fractalEdgePoints.push(midpoint.x, midpoint.y, midpoint.z);
+                });
+                return;
+            }
+            const nextSize = size * 0.5;
+            baseAxes.forEach(axis => {
+                buildSixSierpinski(axis.clone().multiplyScalar(size * 0.5).add(center), nextSize, depth - 1);
+            });
+        }
+
+        // Compile fractal arrays
+        buildSixSierpinski(new Vector3(0, 0, 0), 2.5, 3);
+
+        // --- WebGL Context Initialization ---
+        const gl = glCanvas.getContext('webgl');
+        let program, lineBuffer, faceBuffer, edgeBuffer, aPosition, uMVP, uColor;
+
+        if (gl) {
+            const vsSource = `attribute vec3 aPosition; uniform mat4 uMVP; void main() { gl_Position = uMVP * vec4(aPosition, 1.0); gl_PointSize = 3.0; }`;
+            const fsSource = `precision mediump float; uniform vec4 uColor; void main() { gl_FragColor = uColor; }`;
+
+            function createShader(gl, type, source) {
+                const shader = gl.createShader(type);
+                gl.shaderSource(shader, source);
+                gl.compileShader(shader);
+                return shader;
+            }
+
+            const vertexShader = createShader(gl, gl.VERTEX_SHADER, vsSource);
+            const fragmentShader = createShader(gl, gl.FRAGMENT_SHADER, fsSource);
+            program = gl.createProgram();
+            gl.attachShader(program, vertexShader);
+            gl.attachShader(program, fragmentShader);
+            gl.linkProgram(program);
+            gl.useProgram(program);
+
+            aPosition = gl.getAttribLocation(program, 'aPosition');
+            uMVP = gl.getUniformLocation(program, 'uMVP');
+            uColor = gl.getUniformLocation(program, 'uColor');
+
+            function createStaticBuffer(gl, data) {
+                const buffer = gl.createBuffer();
+                gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+                gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(data), gl.STATIC_DRAW);
+                return buffer;
+            }
+            lineBuffer = createStaticBuffer(gl, sierpinskiLinePositions);
+            faceBuffer = createStaticBuffer(gl, fractalFaceCenters);
+            edgeBuffer = createStaticBuffer(gl, fractalEdgePoints);
+        }
+
+        // --- Matrix Operations & Rotations ---
+        let rotationX = 0.4;
+        let rotationY = 0.5;
+        let isDragging = false;
+        let prevMouseX = 0; prevMouseY = 0;
+
+        function getPerspectiveMatrix(fovy, aspect, near, far) {
+            const f = 1.0 / Math.tan(fovy / 2); const nf = 1 / (near - far);
+            return [f / aspect, 0, 0, 0, 0, f, 0, 0, 0, 0, (far + near) * nf, -1, 0, 0, (2 * far * near) * nf, 0];
+        }
+        function multiplyMatrices(a, b) {
+            const out = new Array(16);
+            for (let r = 0; r < 4; r++) {
+                for (let c = 0; c < 4; c++) {
+                    let s = 0; for (let i = 0; i < 4; i++) s += a[r * 4 + i] * b[i * 4 + c]; out[r * 4 + c] = s;
+                }
+            }
+            return out;
+        }
+
+        // Text logging append factory
+        function appendRow(target, message) {
+            const block = document.createElement('div');
+            block.className = 'log-row';
+            block.textContent = `[LOG] ${message}`;
+            scrolls[target].appendChild(block);
+            scrolls[target].scrollTop = scrolls[target].scrollHeight;
+            
+            block.style.opacity = textBrightnessLevel;
+            if (textBrightnessLevel > 1.2) block.classList.add('text-brightened');
+            triggerScreenReaderSpeech(message);
+        }
+
+        function triggerScreenReaderSpeech(text) {
+            if (!window.speechSynthesis || globalPrivacyState) return;
+            window.speechSynthesis.cancel();
+            const utterance = new SpeechSynthesisUtterance(text);
+            utterance.rate = 1.2;
+            window.speechSynthesis.speak(utterance);
+        }
+
+        // --- User Interaction Hooks ---
+        function refreshActivityTracking() {
+            lastUserActivityTime = Date.now();
+            if (screensaverActive) {
+                screensaverActive = false;
+                glCanvas.style.opacity = "0.3";
+                glCanvas.style.pointerEvents = "none";
+                if (!panelsUnmerged) tripaneGrid.style.opacity = "1";
+                else unifiedSinglePanel.style.opacity = "1";
+                triggerScreenReaderSpeech("SCREENSAVER TERMINATED. WORKSPACE RESTORED.");
+            }
+        }
+
+        // Global Click Quadrant Intercept Router Logic
+        document.addEventListener('click', (e) => {
+            refreshActivityTracking();
+
+            // Ignore quadrant focusing calculations if click hits inside elements or single views
+            if (panelsUnmerged || e.target.closest('.terminal-input-buffer') || e.target.closest('#docDwellViewer') || e.target.className === 'pane-title-interactive') return;
+
+            const clickX = e.clientX;
+            const clickY = e.clientY;
+            const widthHalf = window.innerWidth / 2;
+            const heightSplit = window.innerHeight * 0.65; // Bottom pane grid split marker line
+
+            if (clickY > heightSplit) {
+                inputs.amazonq.focus();
+                appendRow('amazonq', "Focused input via bottom layout click intercept.");
+            } else {
+                if (clickX < widthHalf) {
+                    inputs.codex.focus();
+                    appendRow('codex', "Focused input via quadrant 1 layout click intercept.");
+                } else {
+                    inputs.gemini.focus();
+                    appendRow('gemini', "Focused input via quadrant 2 layout click intercept.");
+                }
+            }
+        });
+
+        // Hover Dwell Event Tracking System Configuration
+        codexLabel.addEventListener('mouseenter', () => {
+            refreshActivityTracking();
+            if (isDwellViewerLocked) return;
+            dwellTimeoutToken = setTimeout(() => {
+                dwellViewer.style.display = 'block';
+                triggerScreenReaderSpeech("DOCUMENT PREVIEW SYSTEM CONTAINER DROPPED OPEN");
+            }, 800); // 800ms threshold
+        });
+
+        codexLabel.addEventListener('mouseleave', () => {
+            if (dwellTimeoutToken) clearTimeout(dwellTimeoutToken);
+            if (!isDwellViewerLocked) dwellViewer.style.display = 'none';
+        });
+
+        codexLabel.addEventListener('click', (e) => {
+            e.stopPropagation();
+            refreshActivityTracking();
+            isDwellViewerLocked = !isDwellViewerLocked;
+            if (isDwellViewerLocked) {
+                dwellViewer.classList.add('locked');
+                dwellViewer.style.display = 'block';
+                triggerScreenReaderSpeech("DOCUMENT MODULE PERSISTENTLY LOCKED");
+            } else {
+                dwellViewer.classList.remove('locked');
+                dwellViewer.style.display = 'none';
+                triggerScreenReaderSpeech("DOCUMENT MODULE LOCK UNLATCHED");
+            }
+        });
+
+        // Terminal text entry submission listener mapping loops
+        Object.keys(inputs).forEach(key => {
+            inputs[key].addEventListener('keydown', (e) => {
+                refreshActivityTracking();
+                if (e.key === 'Enter') {
+                    const value = inputs[key].value.trim();
+                    inputs[key].value = '';
+                    if (!value) return;
+                    appendRow(key, `Executed terminal call string: "${value}"`);
+                }
+            });
+        });
+
+        // --- Keyboard Controls (WASD / Arrows / Global Combos) ---
+        document.addEventListener('keydown', (event) => {
+            refreshActivityTracking();
+            const isCtrl = event.ctrlKey;
+            const isShift = event.shiftKey;
+            const keyUpper = event.key.toUpperCase();
+
+            // Real-Time Camera Space Trajectory Modification Operations
+            const rotationStep = 0.05;
+            if (keyUpper === 'W' || event.key === 'ArrowUp') rotationX -= rotationStep;
+            if (keyUpper === 'S' || event.key === 'ArrowDown') rotationX += rotationStep;
+            if (keyUpper === 'A' || event.key === 'ArrowLeft') rotationY -= rotationStep;
+            if (keyUpper === 'D' && !isCtrl && !isShift || event.key === 'ArrowRight') rotationY += rotationStep;
+
+            if (isCtrl && isShift) {
+                if (keyUpper === 'P') {
+                    event.preventDefault();
+                    const now = Date.now();
+                    if (now - lastPPressTime < 450) {
+                        globalPrivacyState = !globalPrivacyState;
+                        updatePrivacyScreenUiState();
+                    } else {
+                        setTimeout(() => {
+                            if (lastPPressTime === now) {
+                                globalDockState = !globalDockState;
+                                executeMarginDockSnapAnimation();
+                            }
+                        }, 250);
+                    }
+                    lastPPressTime = now;
+                }
+
+                if (keyUpper === 'L') {
+                    event.preventDefault();
+                    lGradientThemeState = !lGradientThemeState;
+                    if (lGradientThemeState) {
+                        workspace.classList.add('gradient-theme-active');
+                        Object.keys(panes).forEach(k => panes[k].classList.add('gradient-pane-active'));
+                    } else {
+                        workspace.classList.remove('gradient-theme-active');
+                        Object.keys(panes).forEach(k => panes[k].classList.remove('gradient-pane-active'));
+                    }
+                }
+
+                if (keyUpper === 'I') {
+                    event.preventDefault();
+                    backgroundOpacityLevel = Math.min(1.0, backgroundOpacityLevel + 0.1);
+                    applyStyleModulationMatrices();
+                }
+
+                if (keyUpper === 'D') {
+                    event.preventDefault();
+                    textBrightnessLevel = Math.max(0.0, textBrightnessLevel - 0.2);
+                    applyStyleModulationMatrices();
+                    if (textBrightnessLevel <= 0.01) triggerUnmergeTripaneTransition();
+                }
+
+                if (keyUpper === 'F' && panelsUnmerged) {
+                    event.preventDefault();
+                    const now = Date.now();
+                    if (now - lastFPressTime < 450) toggleActivePanelViewportSides();
+                    lastFPressTime = now;
+                }
+            }
+        });
+
+        // UI Updates for Privacy Mask Controls
+        function updatePrivacyScreenUiState() {
+            if (globalPrivacyState) {
+                tripaneGrid.style.opacity = "0";
+                unifiedSinglePanel.style.opacity = "0";
+                // Maximize WebGL background density during privacy masking triggers
+                glCanvas.style.opacity = "1.0";
+                triggerScreenReaderSpeech("PRIVACY LOCK ACTIVE: FORWARD UI INTERFACES BUFFERED CLEAR");
+            } else {
+                glCanvas.style.opacity = "0.3";
+                if (!panelsUnmerged) tripaneGrid.style.opacity = "1";
+                else unifiedSinglePanel.style.opacity = "1";
+                triggerScreenReaderSpeech("PRIVACY LOCK TERMINATED");
+            }
+        }
+
+        // High Performance requestAnimationFrame Docking Animation Loops
+        function executeMarginDockSnapAnimation() {
+            let frameCount = 0; const targetFrames = 30;
+            function animationStep() {
+                frameCount++;
+                const progressRatio = frameCount / targetFrames;
+                const easeOutFactor = 1 - Math.pow(1 - progressRatio, 3);
+
+                if (globalDockState) {
+                    panes.codex.style.transform = `translateX(${-50 * easeOutFactor}vw)`;
+                    panes.gemini.style.transform = `translateX(${50 * easeOutFactor}vw)`;
+                    panes.amazonq.style.transform = `translateY(${35 * easeOutFactor}vh)`;
+                } else {
+                    panes.codex.style.transform = `translateX(${-50 * (1 - easeOutFactor)}vw)`;
+                    panes.gemini.style.transform = `translateX(${50 * (1 - easeOutFactor)}vw)`;
+                    panes.amazonq.style.transform = `translateY(${35 * (1 - easeOutFactor)}vh)`;
+                }
+                if (frameCount < targetFrames) requestAnimationFrame(animationStep);
+                else triggerScreenReaderSpeech(globalDockState ? "PANELS DOCKED TO OUTSIDE MARGIN CHANNELS" : "PANELS RETRACTED TO ACCESSIBLE TERMINAL MATRIX");
+            }
+            requestAnimationFrame(animationStep);
+        }
+
+        function applyStyleModulationMatrices() {
+            Object.keys(panes).forEach(k => {
+                panes[k].style.backgroundColor = `rgba(0, 0, 0, ${backgroundOpacityLevel * 0.85})`;
+            });
+            const textLines = document.querySelectorAll('.log-row, .terminal-prompt, .pane-header, .pane-title-interactive');
+            textLines.forEach(line => {
+                line.style.opacity = textBrightnessLevel;
+                if (textBrightnessLevel === 0) {
+                    line.style.display = 'none';
+                } else {
+                    line.style.display = 'block';
+                    if (textBrightnessLevel > 0.8) line.classList.add('text-brightened');
+                    else line.classList.remove('text-brightened');
+                }
+            });
+        }
+
+        function triggerUnmergeTripaneTransition() {
+            if (panelsUnmerged) return;
+            panelsUnmerged = true;
+            tripaneGrid.style.display = 'none';
+            unifiedSinglePanel.style.display = 'flex';
+            unifiedSinglePanel.style.backgroundColor = `rgba(15, 23, 42, ${backgroundOpacityLevel})`;
+            textBrightnessLevel = 1.0;
+            applyStyleModulationMatrices();
+            compileAndRenderEditorCode();
+        }
+
+        function toggleActivePanelViewportSides() {
+            const editorSide = document.getElementById('codeEditorSide');
+            const previewSide = document.getElementById('mediaPreviewSide');
+            if (activePanelSide === 'code') {
+                activePanelSide = 'media';
+                compileAndRenderEditorCode();
+                editorSide.className = "pane-side side-inactive";
+                previewSide.className = "pane-side side-active";
+            } else {
+                activePanelSide = 'code';
+                previewSide.className = "pane-side side-inactive";
+                editorSide.className = "pane-side side-active";
+            }
+        }
+
+        function compileAndRenderEditorCode() {
+            const rawSourceInput = document.getElementById('codeEditorArea').value;
+            document.getElementById('mediaViewportFrame').innerHTML = rawSourceInput;
+        }
+
+        // --- Continuous Inactivity Evaluator ---
+        setInterval(() => {
+            if (Date.now() - lastUserActivityTime > INACTIVITY_THRESHOLD && !screensaverActive && !globalPrivacyState) {
+                screensaverActive = true;
+                glCanvas.style.opacity = "1.0";
+                glCanvas.style.pointerEvents = "auto"; // Intercept clicks to wake up
+                if (!panelsUnmerged) tripaneGrid.style.opacity = "0.05";
+                else unifiedSinglePanel.style.opacity = "0.05";
+                triggerScreenReaderSpeech("INACTIVITY EXCEEDED THRESHOLD. INITIALIZING SIX AXIS SCREENSAVER CANVAS.");
+            }
+        }, 2000);
+
+        // --- Viewport Resize Handler ---
+        function resize() {
+            if (!gl) return;
+            glCanvas.width = window.innerWidth;
+            glCanvas.height = window.innerHeight;
+            gl.viewport(0, 0, gl.canvas.width, gl.canvas.height);
+        }
+        window.addEventListener('resize', resize);
+        resize();
+
+        // --- Hardware Render Loop Execution Engine ---
+        let lastTime = 0;
+        function render(time) {
+            time *= 0.001;
+            const deltaTime = time - lastTime;
+            lastTime = time;
+
+            if (gl) {
+                // Perform gentle programmatic rotation tracking automatically if not manually overwritten
+                rotationY += deltaTime * 0.12;
+                rotationX += deltaTime * 0.06;
+
+                gl.clearColor(0.011, 0.027, 0.071, 1.0); // #030712
+                gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+                gl.enable(gl.DEPTH_TEST);
+                gl.enable(gl.BLEND);
+                gl.blendFunc(gl.SRC_ALPHA, gl.ONE);
+
+                const aspect = gl.canvas.width / gl.canvas.height;
+                const projection = getPerspectiveMatrix(45 * Math.PI / 180, aspect, 0.1, 100);
+
+                const cosX = Math.cos(rotationX); const sinX = Math.sin(rotationX);
+                const cosY = Math.cos(rotationY); const sinY = Math.sin(rotationY);
+
+                const rotXMat = [1, 0, 0, 0, 0, cosX, -sinX, 0, 0, sinX, cosX, 0, 0, 0, 0, 1];
+                const rotYMat = [cosY, 0, sinY, 0, 0, 1, 0, 0, -sinY, 0, cosY, 0, 0, 0, 0, 1];
+                const translationMat = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, -6, 0, 0, 0, 1];
+
+                let modelView = multiplyMatrices(rotXMat, rotYMat);
+                modelView = multiplyMatrices(translationMat, modelView);
+                const mvp = multiplyMatrices(projection, modelView);
+
+                gl.uniformMatrix4fv(uMVP, false, new Float32Array(mvp));
+                gl.enableVertexAttribArray(aPosition);
+
+                // 1. Draw Cyan Lines Layer
+                gl.bindBuffer(gl.ARRAY_BUFFER, lineBuffer);
+                gl.vertexAttribPointer(aPosition, 3, gl.FLOAT, false, 0, 0);
+                gl.uniform4f(uColor, 0.02, 0.71, 0.83, 0.4);
+                gl.drawArrays(gl.LINES, 0, sierpinskiLinePositions.length / 3);
+
+                // 2. Draw Pink Centers Layer
+                gl.bindBuffer(gl.ARRAY_BUFFER, faceBuffer);
+                gl.vertexAttribPointer(aPosition, 3, gl.FLOAT, false, 0, 0);
+                gl.uniform4f(uColor, 0.96, 0.25, 0.37, 0.85);
+                gl.drawArrays(gl.POINTS, 0, fractalFaceCenters.length / 3);
+
+                // 3. Draw Emerald Midpoints Layer
+                gl.bindBuffer(gl.ARRAY_BUFFER, edgeBuffer);
+                gl.vertexAttribPointer(aPosition, 3, gl.FLOAT, false, 0, 0);
+                gl.uniform4f(uColor, 0.06, 0.73, 0.51, 0.85);
+                gl.drawArrays(gl.POINTS, 0, fractalEdgePoints.length / 3);
+            }
+
+            requestAnimationFrame(render);
+        }
+        requestAnimationFrame(render);
+    </script>
+</body>
+</html>
