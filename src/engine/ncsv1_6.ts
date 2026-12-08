@@ -12,6 +12,7 @@
 export const NCSV_PROTOCOL = "NCSV-1" as const;
 export const NCSV_VERSION = "1.6.0" as const;
 export const NONCE_SPACE = 0x1_0000_0000;
+export const MAX_CANDIDATES_PER_SCAN = 1_000_000;
 
 export interface NcsvLane {
   jobId: string;
@@ -52,7 +53,7 @@ export interface NcsvReceipt {
   endIndexExclusive: number;
   completed: number;
   firstNonce: number | null;
-  nextNonce: number;
+  nextNonce: number | null;
   target: string;
   candidateHits: NcsvCandidateResult[];
   receiptStatus: "COMPUTED_UNVERIFIED";
@@ -195,7 +196,9 @@ export async function scanLane(
 ): Promise<{ nextLane: NcsvLane; receipt: NcsvReceipt }> {
   if (header80.length !== 80) throw new RangeError("Bitcoin block header must be exactly 80 bytes");
   assertLaneCursor(lane);
-  if (!Number.isSafeInteger(maxCandidates) || maxCandidates < 0) throw new RangeError("maxCandidates must be non-negative");
+  if (!Number.isSafeInteger(maxCandidates) || maxCandidates < 0 || maxCandidates > MAX_CANDIDATES_PER_SCAN) {
+    throw new RangeError("maxCandidates must be between 0 and MAX_CANDIDATES_PER_SCAN");
+  }
   assertHex256(targetHex, "target");
   const headerSha = toHex(await sha256(header80));
   if (headerSha !== lane.headerSha256) throw new Error("Header identity mismatch: lane cannot be reused for a different job header");
@@ -224,7 +227,7 @@ export async function scanLane(
     endIndexExclusive: nextLane.nextIndex,
     completed,
     firstNonce: completed ? nonceAt(lane, startIndex) : null,
-    nextNonce: nextLane.nextIndex < NONCE_SPACE / lane.laneCount ? nonceAt(lane, nextLane.nextIndex) : 0,
+    nextNonce: nextLane.nextIndex < NONCE_SPACE / lane.laneCount ? nonceAt(lane, nextLane.nextIndex) : null,
     target: assertHex256(targetHex, "target"),
     candidateHits: hits,
     receiptStatus: "COMPUTED_UNVERIFIED"
@@ -260,7 +263,7 @@ export async function independentlyVerifyReceipt(
 
     const capacity = NONCE_SPACE / receipt.laneCount;
     const expectedFirst = receipt.completed > 0 ? nonceAt(laneCore, receipt.startIndex) : null;
-    const expectedNext = receipt.endIndexExclusive < capacity ? nonceAt(laneCore, receipt.endIndexExclusive) : 0;
+    const expectedNext = receipt.endIndexExclusive < capacity ? nonceAt(laneCore, receipt.endIndexExclusive) : null;
     if (receipt.firstNonce !== expectedFirst || receipt.nextNonce !== expectedNext) return false;
 
     const replayedHits: NcsvCandidateResult[] = [];
