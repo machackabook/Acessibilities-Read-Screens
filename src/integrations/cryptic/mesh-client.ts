@@ -12,6 +12,7 @@ export interface MeshMiningProfile {
 export interface NexusMeshStatus {
   schemaVersion: "1.0" | "1.1";
   nodes?: { registered: number; online: number; stale: number; revoked: number; pending: number };
+  alerts?: { stateChanges24h: number; revisionChanges24h: number; revocations24h: number; lastAlertAt: string | null };
   observedAt: string;
   mesh: { status: "READY" | "DEGRADED" | "OFFLINE"; nodeId: string; environment: string };
   mining: {
@@ -60,6 +61,11 @@ function validateStatus(value: unknown): NexusMeshStatus {
     if (!isRecord(value.nodes) || !isCount(value.nodes.registered) || !isCount(value.nodes.online) ||
         !isCount(value.nodes.stale) || !isCount(value.nodes.revoked) || !isCount(value.nodes.pending)) {
       throw new TypeError("Mesh status response contains invalid device-node counts");
+    }
+    if (!isRecord(value.alerts) || !isCount(value.alerts.stateChanges24h) ||
+        !isCount(value.alerts.revisionChanges24h) || !isCount(value.alerts.revocations24h) ||
+        !(value.alerts.lastAlertAt === null || (typeof value.alerts.lastAlertAt === "string" && !Number.isNaN(Date.parse(value.alerts.lastAlertAt))))) {
+      throw new TypeError("Mesh status response contains invalid alert summary");
     }
   }
   if (!isOneOf(mesh.status, ["READY", "DEGRADED", "OFFLINE"]) ||
