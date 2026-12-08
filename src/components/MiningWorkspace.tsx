@@ -21,6 +21,17 @@ function MeshOverview({ data }: { data: NexusMeshStatus }) {
         <Metric label="Nonce coverage" value={data.mining.coverage} detail="Reported by the connected service." />
       </dl>
     </section>
+    {data.nodes && <section aria-labelledby="device-nodes-heading" className="space-y-3">
+      <h3 id="device-nodes-heading" className="text-base font-semibold text-white">Enrolled device nodes</h3>
+      <dl className="grid grid-cols-2 gap-3 sm:grid-cols-5">
+        <Metric label="Registered" value={data.nodes.registered.toLocaleString()} />
+        <Metric label="Online" value={data.nodes.online.toLocaleString()} detail="Authenticated heartbeat within 180 seconds" />
+        <Metric label="Stale" value={data.nodes.stale.toLocaleString()} detail="Heartbeat timeout exceeded" />
+        <Metric label="Pending" value={data.nodes.pending.toLocaleString()} detail="Enrolled, awaiting first heartbeat" />
+        <Metric label="Revoked" value={data.nodes.revoked.toLocaleString()} />
+      </dl>
+      <p className="text-xs leading-5 text-slate-300">Device discovery never enrolls a node automatically. Each device must be explicitly paired, receive its own credential, and send a signed heartbeat. Location and Bluetooth observations are not collected by this status service.</p>
+    </section>}
     <section aria-labelledby="mining-profiles-heading" className="space-y-3">
       <h3 id="mining-profiles-heading" className="text-base font-semibold text-white">Mining profiles and workers</h3>
       <div className="overflow-x-auto rounded-xl border border-slate-700">
