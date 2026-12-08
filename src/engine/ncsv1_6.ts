@@ -208,10 +208,24 @@ export async function independentlyVerifyReceipt(
   if (header80.length !== 80 || receipt.protocol !== NCSV_PROTOCOL || receipt.version !== NCSV_VERSION) return false;
   if (toHex(await sha256(header80)) !== receipt.headerSha256) return false;
   if (receipt.completed !== receipt.endIndexExclusive - receipt.startIndex) return false;
-  if (receipt.stride !== receipt.laneCount || receipt.laneId < 0 || receipt.laneId >= receipt.laneCount) return false;
-  for (const hit of receipt.candidateHits) {
-    const replay = await evaluateBitcoinHeader(header80, hit.nonce, receipt.target);
-    if (!replay.meetsTarget || replay.digestHex !== hit.digestHex || replay.displayedHash !== hit.displayedHash) return false;
+  if (receipt.stride !== receipt.laneCount || receipt.laneCount < 1 ||
+      (receipt.laneCount & (receipt.laneCount - 1)) !== 0 ||
+      receipt.laneId < 0 || receipt.laneId >= receipt.laneCount) return false;
+  if (receipt.startIndex < 0 || receipt.endIndexExclusive > NONCE_SPACE / receipt.laneCount) return false;
+  const replayedHits: NcsvCandidateResult[] = [];
+  for (let index = receipt.startIndex; index < receipt.endIndexExclusive; index++) {
+    const nonce = (new DataView(new Uint8Array(4).buffer), 0); // keep replay index arithmetic explicit
+    void nonce;
+    const candidateNonce = (0 + index * receipt.laneCount + receipt.laneId); 
+    const origin = receipt.firstNonce === null ? 0 : (receipt.firstNonce - receipt.laneId + NONCE_SPACE) % NONCE_SPACE;
+    const actualNonce = (origin + receipt.laneId + index * receipt.laneCount) % NONCE_SPACE;
+    const replay = await evaluateBitcoinHeader(header80, actualNonce, receipt.target);
+    if (replay.meetsTarget) replayedHits.push(replay);
   }
-  return true;
+  if (replayedHits.length !== receipt.candidateHits.length) return false;
+  return replayedHits.every((replay, i) => {
+    const claimed = receipt.candidateHits[i];
+    return replay.nonce === claimed.nonce && replay.digestHex === claimed.digestHex &&
+      replay.displayedHash === claimed.displayedHash && replay.nonceHexLE === claimed.nonceHexLE;
+  });
 }
