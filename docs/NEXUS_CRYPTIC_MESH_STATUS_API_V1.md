@@ -14,7 +14,7 @@ Set the frontend build variable:
 VITE_NEXUS_MESH_API_URL=https://your-authorized-mesh-host
 ```
 
-The client requests `GET /v1/mesh/status`. The endpoint must use HTTPS outside localhost, return JSON, support the browser origin through an explicit CORS policy, and require no wallet secrets or signing material. The browser client sends no credentials.
+The client requests `GET /v1/mesh/status`. The endpoint is implemented on the CRYPTIC Neutronality integration branch in PR #57 as a local-ledger-only projection. It returns DEGRADED/YELLOW with no registered mining profiles, mint disabled, and replay verification unavailable until real adapters register. For a separate browser origin, the local service requires an exact NEXUS_MESH_ALLOWED_ORIGIN setting; wildcard CORS is not supported. Remote use still requires an explicitly authorized TLS tunnel. The browser client sends no credentials.
 
 ## Response schema 1.0
 
