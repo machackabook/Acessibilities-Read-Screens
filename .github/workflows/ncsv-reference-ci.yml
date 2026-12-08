@@ -24,4 +24,4 @@ jobs:
         with:
           node-version: "22"
       - name: Run NCSV-1.6 known behavior and receipt replay tests
-        run: node --experimental-strip-types --test tests/ncsv1_6.test.mjs
+        run: npx --yes --package=tsx@4.21.0 tsx --test tests/ncsv1_6.test.mjs
