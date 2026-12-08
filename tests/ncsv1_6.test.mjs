@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { createHash, webcrypto } from "node:crypto";
 import {
   allocateLane, nonceAt, advanceCheckpoint, validateCheckpoint, scanLane,
-  independentlyVerifyReceipt, evaluateBitcoinHeader, NCSV_PROTOCOL, NCSV_VERSION
+  independentlyVerifyReceipt, evaluateBitcoinHeader, NCSV_PROTOCOL, NCSV_VERSION, NONCE_SPACE, MAX_CANDIDATES_PER_SCAN
 } from "../src/engine/ncsv1_6.ts";
 
 if (!globalThis.crypto) globalThis.crypto = webcrypto;
@@ -60,4 +60,16 @@ test("checkpoint advancement cannot cross the lane boundary", () => {
   assert.equal(validateCheckpoint(advanced), true);
   assert.throws(() => advanceCheckpoint(advanced, 0x40000000), /lane capacity/);
   assert.throws(() => nonceAt(lane, 0x40000000), /lane capacity/);
+});
+
+test("lane exhaustion is explicit and scan batches are bounded", async () => {
+  const lane = allocateLane("job-5", headerSha256, 0xffffffff, 0, NONCE_SPACE);
+  const { nextLane, receipt } = await scanLane(header, lane, targetMax, 1);
+  assert.equal(nextLane.nextIndex, 1);
+  assert.equal(receipt.nextNonce, null);
+  assert.equal(await independentlyVerifyReceipt(header, receipt), true);
+  await assert.rejects(
+    scanLane(header, lane, targetMax, MAX_CANDIDATES_PER_SCAN + 1),
+    /MAX_CANDIDATES_PER_SCAN/
+  );
 });
