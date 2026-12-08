@@ -30,8 +30,10 @@ The stride is the lane count:
 
 To guarantee disjoint residue classes over the uint32 nonce ring, v1.6 currently
 requires `laneCount` to be a positive power of two. Each lane is bounded to
-`2^32 / laneCount` indices. Arbitrary lane counts are rejected rather than
-silently risking overlap after uint32 wraparound.
+`2^32 / laneCount` indices. Each scan call is additionally capped at
+`MAX_CANDIDATES_PER_SCAN = 1,000,000`; the coordinator resumes through
+validated checkpoints instead of issuing unbounded work batches. Arbitrary
+lane counts are rejected rather than silently risking overlap after uint32 wraparound.
 
 ## Bitcoin header and target rules
 
@@ -50,13 +52,19 @@ A receipt is **computed, not trusted**. Its status remains
 `COMPUTED_UNVERIFIED` until an independent verifier replays the entire claimed
 range and an upstream node independently validates any candidate submission.
 Coverage receipts prove only the range actually replayed; they do not prove
-network acceptance or guarantee a block.
+network acceptance or guarantee a block. A lane's `nextNonce` is `null` when
+its finite nonce interval is exhausted; zero is never used as an ambiguous
+exhaustion sentinel. Independent replay validates the receipt's job/profile
+identity, target, lane bounds, completed count, first/next cursor, and every
+claimed target hit.
 
-The current `MiningOrchestrator` and `MiningWorkspace` contain seeded/random
-telemetry and candidate values. Those values are demonstration data, not
-real mining telemetry or proof-of-work. The new NCSV module is deliberately
-separate so the live UI must be wired to a real job source and worker runtime
-before production mining claims are made.
+The visible `MiningWorkspace` has been replaced with an accessible,
+read-only NEXUS mesh status view. The legacy `MiningOrchestrator` is disabled:
+it reports `NOT_CONFIGURED`, zero counters, and no receipts; candidate
+generation throws rather than fabricating a result. The UI reads only the
+configured `GET /v1/mesh/status` endpoint. Until a real authorized job source,
+worker runtime, receipt service, and status endpoint are deployed, no live
+mining telemetry is available.
 
 ## Required production follow-up
 
@@ -66,8 +74,10 @@ before production mining claims are made.
    do not infer these from a block hash.
 3. Persist checkpoints and append-only receipts in the NEXUS receipt service.
 4. Bind worker identity and receipt signatures to authenticated node credentials.
-5. Add known-answer tests for SHA-256d, byte order, target comparison, lane
-   partitioning, wraparound, interruption/resume, and full-range replay.
+5. Tests have been added for lane partitioning, uint32 wraparound, nonce
+   byte order, target comparison, checkpoint tampering, bounded advancement,
+   receipt replay, and forged cursor/status rejection. They still require a
+   successful repository CI run before promotion.
 6. Run independent node validation before reporting a candidate as accepted.
 
 ## Safety and integrity boundaries
