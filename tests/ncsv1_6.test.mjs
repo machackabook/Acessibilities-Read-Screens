@@ -45,6 +45,8 @@ test("receipt verifier replays the exact range and rejects tampering", async () 
   assert.equal(await independentlyVerifyReceipt(header, receipt), true);
   const altered = { ...receipt, candidateHits: receipt.candidateHits.map((hit, index) => index === 0 ? { ...hit, digestHex: "0".repeat(64) } : hit) };
   assert.equal(await independentlyVerifyReceipt(header, altered), false);
+  const forgedTargetFlag = { ...receipt, candidateHits: receipt.candidateHits.map(hit => ({ ...hit, meetsTarget: false })) };
+  assert.equal(await independentlyVerifyReceipt(header, forgedTargetFlag), false);
   assert.equal(await independentlyVerifyReceipt(header, { ...receipt, nextNonce: receipt.nextNonce ^ 1 }), false);
   assert.equal(await independentlyVerifyReceipt(header, { ...receipt, laneCount: 3 }), false);
   assert.equal(await independentlyVerifyReceipt(header, { ...receipt, endIndexExclusive: receipt.endIndexExclusive + 1 }), false);
