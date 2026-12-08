@@ -136,7 +136,8 @@ export function advanceCheckpoint(cp: NcsvCheckpoint, completed: number): NcsvCh
 export function validateCheckpoint(cp: NcsvCheckpoint): boolean {
   try {
     if (cp.protocol !== NCSV_PROTOCOL || cp.version !== NCSV_VERSION) return false;
-    if (!cp.jobId || !Number.isSafeInteger(cp.sequence) || cp.sequence < 0) return false;
+    if (typeof cp.jobId !== "string" || !cp.jobId.trim() || !Number.isSafeInteger(cp.sequence) || cp.sequence < 0) return false;
+    if (cp.previousReceiptHash !== null) assertHex256(cp.previousReceiptHash, "previousReceiptHash");
     if (!Number.isSafeInteger(cp.completed) || cp.completed < 0) return false;
     if (!Number.isSafeInteger(cp.nextIndex) || cp.nextIndex < cp.startIndex) return false;
     if (cp.nextIndex - cp.startIndex !== cp.completed) return false;
@@ -235,29 +236,46 @@ export async function independentlyVerifyReceipt(
   header80: Uint8Array,
   receipt: NcsvReceipt
 ): Promise<boolean> {
-  if (header80.length !== 80 || receipt.protocol !== NCSV_PROTOCOL || receipt.version !== NCSV_VERSION) return false;
-  if (toHex(await sha256(header80)) !== receipt.headerSha256) return false;
-  if (receipt.completed !== receipt.endIndexExclusive - receipt.startIndex) return false;
-  if (receipt.stride !== receipt.laneCount || receipt.laneCount < 1 ||
-      (receipt.laneCount & (receipt.laneCount - 1)) !== 0 ||
-      receipt.laneId < 0 || receipt.laneId >= receipt.laneCount) return false;
-  if (receipt.startIndex < 0 || receipt.endIndexExclusive > NONCE_SPACE / receipt.laneCount) return false;
-  assertUInt32(receipt.nonceOrigin, "nonceOrigin");
-  const replayedHits: NcsvCandidateResult[] = [];
-  const replayLane = {
-    nonceOrigin: receipt.nonceOrigin,
-    laneId: receipt.laneId,
-    laneCount: receipt.laneCount
-  };
-  for (let index = receipt.startIndex; index < receipt.endIndexExclusive; index++) {
-    const actualNonce = nonceAt(replayLane, index);
-    const replay = await evaluateBitcoinHeader(header80, actualNonce, receipt.target);
-    if (replay.meetsTarget) replayedHits.push(replay);
+  try {
+    if (!(header80 instanceof Uint8Array) || header80.length !== 80) return false;
+    if (!receipt || receipt.protocol !== NCSV_PROTOCOL || receipt.version !== NCSV_VERSION) return false;
+    if (typeof receipt.jobId !== "string" || !receipt.jobId.trim()) return false;
+    if (receipt.receiptStatus !== "COMPUTED_UNVERIFIED") return false;
+    const laneCore = {
+      nonceOrigin: receipt.nonceOrigin,
+      laneId: receipt.laneId,
+      laneCount: receipt.laneCount
+    };
+    assertLaneCore(laneCore);
+    if (receipt.stride !== receipt.laneCount) return false;
+    if (!Number.isSafeInteger(receipt.startIndex) || !Number.isSafeInteger(receipt.endIndexExclusive) ||
+        !Number.isSafeInteger(receipt.completed) || receipt.startIndex < 0 ||
+        receipt.endIndexExclusive < receipt.startIndex ||
+        receipt.endIndexExclusive > NONCE_SPACE / receipt.laneCount ||
+        receipt.completed !== receipt.endIndexExclusive - receipt.startIndex) return false;
+    if (!Array.isArray(receipt.candidateHits)) return false;
+    assertHex256(receipt.headerSha256, "headerSha256");
+    assertHex256(receipt.target, "target");
+    if (toHex(await sha256(header80)) !== receipt.headerSha256) return false;
+
+    const capacity = NONCE_SPACE / receipt.laneCount;
+    const expectedFirst = receipt.completed > 0 ? nonceAt(laneCore, receipt.startIndex) : null;
+    const expectedNext = receipt.endIndexExclusive < capacity ? nonceAt(laneCore, receipt.endIndexExclusive) : 0;
+    if (receipt.firstNonce !== expectedFirst || receipt.nextNonce !== expectedNext) return false;
+
+    const replayedHits: NcsvCandidateResult[] = [];
+    for (let index = receipt.startIndex; index < receipt.endIndexExclusive; index++) {
+      const actualNonce = nonceAt(laneCore, index);
+      const replay = await evaluateBitcoinHeader(header80, actualNonce, receipt.target);
+      if (replay.meetsTarget) replayedHits.push(replay);
+    }
+    if (replayedHits.length !== receipt.candidateHits.length) return false;
+    return replayedHits.every((replay, i) => {
+      const claimed = receipt.candidateHits[i];
+      return !!claimed && replay.nonce === claimed.nonce && replay.digestHex === claimed.digestHex &&
+        replay.displayedHash === claimed.displayedHash && replay.nonceHexLE === claimed.nonceHexLE;
+    });
+  } catch {
+    return false;
   }
-  if (replayedHits.length !== receipt.candidateHits.length) return false;
-  return replayedHits.every((replay, i) => {
-    const claimed = receipt.candidateHits[i];
-    return replay.nonce === claimed.nonce && replay.digestHex === claimed.digestHex &&
-      replay.displayedHash === claimed.displayedHash && replay.nonceHexLE === claimed.nonceHexLE;
-  });
 }
