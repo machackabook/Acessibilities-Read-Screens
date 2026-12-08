@@ -39,12 +39,42 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+function isOneOf(value: unknown, allowed: readonly string[]): boolean {
+  return typeof value === "string" && allowed.includes(value);
+}
+function isCount(value: unknown): value is number {
+  return Number.isSafeInteger(value) && (value as number) >= 0;
+}
 function validateStatus(value: unknown): NexusMeshStatus {
   if (!isRecord(value) || value.schemaVersion !== "1.0" ||
+      typeof value.observedAt !== "string" || Number.isNaN(Date.parse(value.observedAt)) ||
       !isRecord(value.mesh) || !isRecord(value.mining) ||
       !isRecord(value.mint) || !isRecord(value.provenance) ||
       !isRecord(value.governance) || !Array.isArray(value.mining.profiles)) {
     throw new TypeError("Mesh status response does not match schema 1.0");
+  }
+  const mesh = value.mesh, mining = value.mining, mint = value.mint;
+  const provenance = value.provenance, governance = value.governance;
+  if (!isOneOf(mesh.status, ["READY", "DEGRADED", "OFFLINE"]) ||
+      typeof mesh.nodeId !== "string" || typeof mesh.environment !== "string" ||
+      !isCount(mining.activeJobs) || !isCount(mining.verifiedReceipts) ||
+      !isCount(mining.unverifiedReceipts) ||
+      !isOneOf(mining.coverage, ["VERIFIED", "INCOMPLETE", "UNKNOWN"]) ||
+      !isOneOf(mint.status, ["READY", "DISABLED", "UNAVAILABLE"]) ||
+      !isCount(mint.pendingMints) || !isCount(mint.finalizedMints) ||
+      !isOneOf(provenance.appendOnlyLedger, ["AVAILABLE", "UNAVAILABLE"]) ||
+      !isOneOf(provenance.replayVerifier, ["AVAILABLE", "UNAVAILABLE"]) ||
+      !(provenance.lastReceiptHash === null || typeof provenance.lastReceiptHash === "string") ||
+      !isOneOf(governance.gate, ["GREEN", "YELLOW", "RED"]) ||
+      !isOneOf(governance.stage, ["OBSERVE", "PROPOSE", "VALIDATE", "PROMOTE"])) {
+    throw new TypeError("Mesh status response contains invalid field values");
+  }
+  for (const profile of mining.profiles) {
+    if (!isRecord(profile) || typeof profile.id !== "string" || typeof profile.algorithm !== "string" ||
+        !isOneOf(profile.status, ["READY", "DISABLED", "UNAVAILABLE"]) ||
+        !isCount(profile.activeJobs) || !isCount(profile.workers) || !isCount(profile.pendingReceipts)) {
+      throw new TypeError("Mesh status contains an invalid mining profile");
+    }
   }
   return value as unknown as NexusMeshStatus;
 }
