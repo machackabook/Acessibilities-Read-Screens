@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createHash, webcrypto } from "node:crypto";
 import {
-  allocateLane, nonceAt, validateCheckpoint, scanLane,
+  allocateLane, nonceAt, advanceCheckpoint, validateCheckpoint, scanLane,
   independentlyVerifyReceipt, evaluateBitcoinHeader, NCSV_PROTOCOL, NCSV_VERSION
 } from "../src/engine/ncsv1_6.ts";
 
@@ -45,4 +45,15 @@ test("receipt verifier replays the exact range and rejects tampering", async () 
   assert.equal(await independentlyVerifyReceipt(header, receipt), true);
   const altered = { ...receipt, candidateHits: receipt.candidateHits.map((hit, index) => index === 0 ? { ...hit, digestHex: "0".repeat(64) } : hit) };
   assert.equal(await independentlyVerifyReceipt(header, altered), false);
+});
+
+test("checkpoint advancement cannot cross the lane boundary", () => {
+  const lane = allocateLane("job-4", headerSha256, 0, 0, 4);
+  const checkpoint = { ...lane, protocol: NCSV_PROTOCOL, version: NCSV_VERSION, sequence: 0, previousReceiptHash: null };
+  const advanced = advanceCheckpoint(checkpoint, 4);
+  assert.equal(advanced.nextIndex, 4);
+  assert.equal(advanced.completed, 4);
+  assert.equal(validateCheckpoint(advanced), true);
+  assert.throws(() => advanceCheckpoint(advanced, 0x40000000), /lane capacity/);
+  assert.throws(() => nonceAt(lane, 0x40000000), /lane capacity/);
 });
