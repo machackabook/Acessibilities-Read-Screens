@@ -212,13 +212,15 @@ export async function independentlyVerifyReceipt(
       (receipt.laneCount & (receipt.laneCount - 1)) !== 0 ||
       receipt.laneId < 0 || receipt.laneId >= receipt.laneCount) return false;
   if (receipt.startIndex < 0 || receipt.endIndexExclusive > NONCE_SPACE / receipt.laneCount) return false;
+  assertUInt32(receipt.nonceOrigin, "nonceOrigin");
   const replayedHits: NcsvCandidateResult[] = [];
+  const replayLane = {
+    nonceOrigin: receipt.nonceOrigin,
+    laneId: receipt.laneId,
+    laneCount: receipt.laneCount
+  };
   for (let index = receipt.startIndex; index < receipt.endIndexExclusive; index++) {
-    const nonce = (new DataView(new Uint8Array(4).buffer), 0); // keep replay index arithmetic explicit
-    void nonce;
-    const candidateNonce = (0 + index * receipt.laneCount + receipt.laneId); 
-    const origin = receipt.firstNonce === null ? 0 : (receipt.firstNonce - receipt.laneId + NONCE_SPACE) % NONCE_SPACE;
-    const actualNonce = (origin + receipt.laneId + index * receipt.laneCount) % NONCE_SPACE;
+    const actualNonce = nonceAt(replayLane, index);
     const replay = await evaluateBitcoinHeader(header80, actualNonce, receipt.target);
     if (replay.meetsTarget) replayedHits.push(replay);
   }
