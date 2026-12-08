@@ -64,6 +64,28 @@ const assertUInt32 = (n: number, label: string): void => {
   }
 };
 
+const isPowerOfTwoLaneCount = (n: number): boolean =>
+  Number.isSafeInteger(n) && n >= 1 && n <= NONCE_SPACE && Number.isInteger(Math.log2(n));
+
+function assertLaneCore(lane: Pick<NcsvLane, "nonceOrigin" | "laneId" | "laneCount">): void {
+  assertUInt32(lane.nonceOrigin, "nonceOrigin");
+  if (!isPowerOfTwoLaneCount(lane.laneCount)) throw new RangeError("laneCount must be a power of two from 1 through 2^32");
+  if (!Number.isSafeInteger(lane.laneId) || lane.laneId < 0 || lane.laneId >= lane.laneCount) {
+    throw new RangeError("laneId outside laneCount");
+  }
+}
+
+function assertLaneCursor(lane: NcsvLane): void {
+  assertLaneCore(lane);
+  const capacity = NONCE_SPACE / lane.laneCount;
+  if (!Number.isSafeInteger(lane.startIndex) || lane.startIndex < 0 || lane.startIndex > capacity) throw new RangeError("startIndex outside lane capacity");
+  if (!Number.isSafeInteger(lane.nextIndex) || lane.nextIndex < lane.startIndex || lane.nextIndex > capacity) throw new RangeError("nextIndex outside lane capacity");
+  if (!Number.isSafeInteger(lane.completed) || lane.completed < 0 || lane.nextIndex - lane.startIndex !== lane.completed) {
+    throw new RangeError("lane cursor and completed count disagree");
+  }
+  assertHex256(lane.headerSha256, "headerSha256");
+}
+
 const assertHex256 = (s: string, label: string): string => {
   const v = s.toLowerCase().replace(/^0x/, "");
   if (!/^[0-9a-f]{64}$/.test(v)) throw new TypeError(label + " must be 32-byte hex");
@@ -80,7 +102,7 @@ export function allocateLane(
 ): NcsvLane {
   assertUInt32(nonceOrigin, "nonceOrigin");
   if (!jobId.trim()) throw new TypeError("jobId is required");
-  if (!Number.isSafeInteger(laneCount) || laneCount < 1 || (laneCount & (laneCount - 1)) !== 0) throw new RangeError("laneCount must be a positive power of two so modulo-2^32 lanes form a disjoint partition");
+  if (!isPowerOfTwoLaneCount(laneCount)) throw new RangeError("laneCount must be a power of two from 1 through 2^32 so modulo-2^32 lanes form a disjoint partition");
   if (!Number.isSafeInteger(laneId) || laneId < 0 || laneId >= laneCount) throw new RangeError("laneId outside laneCount");
   if (!Number.isSafeInteger(startIndex) || startIndex < 0 || startIndex > NONCE_SPACE / laneCount) throw new RangeError("startIndex outside lane capacity");
   return {
@@ -96,13 +118,19 @@ export function allocateLane(
 }
 
 export function nonceAt(lane: Pick<NcsvLane, "nonceOrigin" | "laneId" | "laneCount">, index: number): number {
-  if (!Number.isSafeInteger(index) || index < 0) throw new RangeError("index must be non-negative");
+  assertLaneCore(lane);
+  const capacity = NONCE_SPACE / lane.laneCount;
+  if (!Number.isSafeInteger(index) || index < 0 || index >= capacity) throw new RangeError("index outside lane capacity");
   return (lane.nonceOrigin + lane.laneId + index * lane.laneCount) % NONCE_SPACE;
 }
 
 export function advanceCheckpoint(cp: NcsvCheckpoint, completed: number): NcsvCheckpoint {
+  if (!validateCheckpoint(cp)) throw new TypeError("Cannot advance an invalid checkpoint");
   if (!Number.isSafeInteger(completed) || completed < 0) throw new RangeError("completed must be non-negative");
-  return { ...cp, completed: cp.completed + completed, nextIndex: cp.nextIndex + completed, sequence: cp.sequence + 1 };
+  const nextIndex = cp.nextIndex + completed;
+  if (!Number.isSafeInteger(nextIndex) || nextIndex > NONCE_SPACE / cp.laneCount) throw new RangeError("checkpoint advance exceeds lane capacity");
+  if (!Number.isSafeInteger(cp.sequence + 1)) throw new RangeError("checkpoint sequence overflow");
+  return { ...cp, completed: cp.completed + completed, nextIndex, sequence: cp.sequence + 1 };
 }
 
 export function validateCheckpoint(cp: NcsvCheckpoint): boolean {
@@ -112,10 +140,7 @@ export function validateCheckpoint(cp: NcsvCheckpoint): boolean {
     if (!Number.isSafeInteger(cp.completed) || cp.completed < 0) return false;
     if (!Number.isSafeInteger(cp.nextIndex) || cp.nextIndex < cp.startIndex) return false;
     if (cp.nextIndex - cp.startIndex !== cp.completed) return false;
-    if (cp.laneCount < 1 || (cp.laneCount & (cp.laneCount - 1)) !== 0 || cp.laneId < 0 || cp.laneId >= cp.laneCount) return false;
-    if (cp.nextIndex > NONCE_SPACE / cp.laneCount) return false;
-    assertUInt32(cp.nonceOrigin, "nonceOrigin");
-    assertHex256(cp.headerSha256, "headerSha256");
+    assertLaneCursor(cp);
     return true;
   } catch {
     return false;
@@ -168,7 +193,9 @@ export async function scanLane(
   maxCandidates: number
 ): Promise<{ nextLane: NcsvLane; receipt: NcsvReceipt }> {
   if (header80.length !== 80) throw new RangeError("Bitcoin block header must be exactly 80 bytes");
+  assertLaneCursor(lane);
   if (!Number.isSafeInteger(maxCandidates) || maxCandidates < 0) throw new RangeError("maxCandidates must be non-negative");
+  assertHex256(targetHex, "target");
   const headerSha = toHex(await sha256(header80));
   if (headerSha !== lane.headerSha256) throw new Error("Header identity mismatch: lane cannot be reused for a different job header");
 
