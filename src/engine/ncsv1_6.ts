@@ -78,6 +78,7 @@ function assertLaneCore(lane: Pick<NcsvLane, "nonceOrigin" | "laneId" | "laneCou
 
 function assertLaneCursor(lane: NcsvLane): void {
   assertLaneCore(lane);
+  if (typeof lane.jobId !== "string" || !lane.jobId.trim()) throw new TypeError("jobId is required");
   const capacity = NONCE_SPACE / lane.laneCount;
   if (!Number.isSafeInteger(lane.startIndex) || lane.startIndex < 0 || lane.startIndex > capacity) throw new RangeError("startIndex outside lane capacity");
   if (!Number.isSafeInteger(lane.nextIndex) || lane.nextIndex < lane.startIndex || lane.nextIndex > capacity) throw new RangeError("nextIndex outside lane capacity");
@@ -276,7 +277,8 @@ export async function independentlyVerifyReceipt(
     return replayedHits.every((replay, i) => {
       const claimed = receipt.candidateHits[i];
       return !!claimed && replay.nonce === claimed.nonce && replay.digestHex === claimed.digestHex &&
-        replay.displayedHash === claimed.displayedHash && replay.nonceHexLE === claimed.nonceHexLE;
+        replay.displayedHash === claimed.displayedHash && replay.nonceHexLE === claimed.nonceHexLE &&
+        replay.meetsTarget === claimed.meetsTarget;
     });
   } catch {
     return false;
