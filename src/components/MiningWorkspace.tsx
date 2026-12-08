@@ -59,13 +59,13 @@ export function MiningWorkspace() {
   }, []);
   useEffect(() => { void refresh(); }, [refresh]);
 
-  return <main className="mx-auto w-full max-w-7xl space-y-6 p-4 text-slate-100 sm:p-6" aria-labelledby="mining-workspace-title">
+  return <section className="mx-auto w-full max-w-7xl space-y-6 p-4 text-slate-100 sm:p-6" aria-labelledby="mining-workspace-title">
     <header className="flex flex-col gap-3 border-b border-slate-700 pb-5 sm:flex-row sm:items-center sm:justify-between">
       <div><p className="text-xs font-bold uppercase tracking-[0.2em] text-sky-300">NEXUS · CRYPTIC · NCSV</p><h2 id="mining-workspace-title" className="mt-1 text-2xl font-bold text-white">Unified Mining & Mint Mesh</h2><p className="mt-2 max-w-3xl text-sm leading-6 text-slate-300">Accessible, read-only operations view for mining jobs, stride coverage, receipt verification, asset mint workflow, and ADAM governance.</p></div>
       <button type="button" onClick={() => void refresh()} disabled={loading} className="min-h-11 rounded-lg border border-sky-400 bg-sky-950 px-4 py-2 text-sm font-semibold text-white hover:bg-sky-900 focus:outline-none focus:ring-2 focus:ring-sky-300 disabled:cursor-wait disabled:opacity-60">{loading ? "Refreshing…" : "Refresh live status"}</button>
     </header>
-    <section aria-label="Connection status" aria-live="polite" className="rounded-xl border border-slate-600 bg-slate-900 p-4"><div className="flex flex-wrap items-center gap-2"><StatusText label="Connection" value={result.state} /><span className="text-sm text-slate-100">{result.message}</span></div>{result.status && <p className="mt-2 text-xs text-slate-300">Observed at {new Date(result.status.observedAt).toLocaleString()}</p>}</section>
+    <section role="status" aria-label="Connection status" aria-live="polite" aria-atomic="true" aria-busy={loading} className="rounded-xl border border-slate-600 bg-slate-900 p-4"><div className="flex flex-wrap items-center gap-2"><StatusText label="Connection" value={result.state} /><span className="text-sm text-slate-100">{result.message}</span></div>{result.status && <p className="mt-2 text-xs text-slate-300">Observed at {new Date(result.status.observedAt).toLocaleString()}</p>}</section>
     {result.status ? <MeshOverview data={result.status} /> : <section className="rounded-xl border border-amber-500/70 bg-amber-950/40 p-5" aria-labelledby="not-connected-heading"><h3 id="not-connected-heading" className="font-semibold text-amber-100">Live mesh telemetry is not available</h3><p className="mt-2 text-sm leading-6 text-amber-50">Configure <code className="rounded bg-black/40 px-1 py-0.5">VITE_NEXUS_MESH_API_URL</code> and expose the read-only <code className="rounded bg-black/40 px-1 py-0.5">GET /v1/mesh/status</code> endpoint described in the mesh API contract. This screen intentionally does not fabricate hashrates, workers, jobs, wallet balances, or verified receipts.</p></section>}
     <footer className="border-t border-slate-700 pt-4 text-xs leading-5 text-slate-300">Status-only interface. It does not unlock wallets, derive keys, sign transactions, transfer assets, or submit mining shares. Candidate receipts remain unverified until independent replay and upstream acceptance are separately established.</footer>
-  </main>;
+  </section>;
 }
