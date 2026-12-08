@@ -46,6 +46,7 @@ export interface NcsvReceipt {
   headerSha256: string;
   laneId: number;
   laneCount: number;
+  nonceOrigin: number;
   stride: number;
   startIndex: number;
   endIndexExclusive: number;
@@ -188,6 +189,7 @@ export async function scanLane(
     headerSha256: lane.headerSha256,
     laneId: lane.laneId,
     laneCount: lane.laneCount,
+    nonceOrigin: lane.nonceOrigin,
     stride: lane.laneCount,
     startIndex,
     endIndexExclusive: nextLane.nextIndex,
