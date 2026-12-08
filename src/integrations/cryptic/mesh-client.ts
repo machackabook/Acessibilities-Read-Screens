@@ -10,7 +10,8 @@ export interface MeshMiningProfile {
 }
 
 export interface NexusMeshStatus {
-  schemaVersion: "1.0";
+  schemaVersion: "1.0" | "1.1";
+  nodes?: { registered: number; online: number; stale: number; revoked: number; pending: number };
   observedAt: string;
   mesh: { status: "READY" | "DEGRADED" | "OFFLINE"; nodeId: string; environment: string };
   mining: {
@@ -46,7 +47,7 @@ function isCount(value: unknown): value is number {
   return Number.isSafeInteger(value) && (value as number) >= 0;
 }
 function validateStatus(value: unknown): NexusMeshStatus {
-  if (!isRecord(value) || value.schemaVersion !== "1.0" ||
+  if (!isRecord(value) || (value.schemaVersion !== "1.0" && value.schemaVersion !== "1.1") ||
       typeof value.observedAt !== "string" || Number.isNaN(Date.parse(value.observedAt)) ||
       !isRecord(value.mesh) || !isRecord(value.mining) ||
       !isRecord(value.mint) || !isRecord(value.provenance) ||
@@ -55,6 +56,12 @@ function validateStatus(value: unknown): NexusMeshStatus {
   }
   const mesh = value.mesh, mining = value.mining, mint = value.mint;
   const provenance = value.provenance, governance = value.governance;
+  if (value.schemaVersion === "1.1") {
+    if (!isRecord(value.nodes) || !isCount(value.nodes.registered) || !isCount(value.nodes.online) ||
+        !isCount(value.nodes.stale) || !isCount(value.nodes.revoked) || !isCount(value.nodes.pending)) {
+      throw new TypeError("Mesh status response contains invalid device-node counts");
+    }
+  }
   if (!isOneOf(mesh.status, ["READY", "DEGRADED", "OFFLINE"]) ||
       typeof mesh.nodeId !== "string" || typeof mesh.environment !== "string" ||
       !isCount(mining.activeJobs) || !isCount(mining.verifiedReceipts) ||
