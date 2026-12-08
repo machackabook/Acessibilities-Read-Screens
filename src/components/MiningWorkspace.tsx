@@ -32,6 +32,15 @@ function MeshOverview({ data }: { data: NexusMeshStatus }) {
       </dl>
       <p className="text-xs leading-5 text-slate-300">Device discovery never enrolls a node automatically. Each device must be explicitly paired, receive its own credential, and send a signed heartbeat. Location and Bluetooth observations are not collected by this status service.</p>
     </section>}
+    {data.alerts && <section aria-labelledby="mesh-alerts-heading" className="space-y-3">
+      <h3 id="mesh-alerts-heading" className="text-base font-semibold text-white">Mesh alerts · last 24 hours</h3>
+      <dl className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+        <Metric label="Node state changes" value={data.alerts.stateChanges24h.toLocaleString()} />
+        <Metric label="Repository revision changes" value={data.alerts.revisionChanges24h.toLocaleString()} detail="A new commit was observed by a signed heartbeat." />
+        <Metric label="Node revocations" value={data.alerts.revocations24h.toLocaleString()} />
+      </dl>
+      <p className="text-xs leading-5 text-slate-300">Last alert: {data.alerts.lastAlertAt ? new Date(data.alerts.lastAlertAt).toLocaleString() : "No alerts reported."} Detailed node alerts remain restricted to the authenticated local operator API.</p>
+    </section>}
     <section aria-labelledby="mining-profiles-heading" className="space-y-3">
       <h3 id="mining-profiles-heading" className="text-base font-semibold text-white">Mining profiles and workers</h3>
       <div className="overflow-x-auto rounded-xl border border-slate-700">
