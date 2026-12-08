@@ -1,0 +1,217 @@
+/**
+ * NCSV-1 v1.6 — NEXUS Continuous Stride Verification
+ *
+ * Deterministic nonce-lane planning, Bitcoin 80-byte header SHA256d evaluation,
+ * checkpoint validation, and independent receipt verification.
+ *
+ * This module does not invent jobs, targets, headers, or winning nonces.
+ * Callers must supply an authorized, complete 80-byte Bitcoin header and
+ * the corresponding compact-target expansion from a trusted node/job source.
+ */
+
+export const NCSV_PROTOCOL = "NCSV-1" as const;
+export const NCSV_VERSION = "1.6.0" as const;
+export const NONCE_SPACE = 0x1_0000_0000;
+
+export interface NcsvLane {
+  jobId: string;
+  headerSha256: string;
+  laneId: number;
+  laneCount: number;
+  startIndex: number;
+  nextIndex: number;
+  completed: number;
+  nonceOrigin: number;
+}
+
+export interface NcsvCheckpoint extends NcsvLane {
+  protocol: typeof NCSV_PROTOCOL;
+  version: typeof NCSV_VERSION;
+  sequence: number;
+  previousReceiptHash: string | null;
+}
+
+export interface NcsvCandidateResult {
+  nonce: number;
+  nonceHexLE: string;
+  digestHex: string;
+  displayedHash: string;
+  meetsTarget: boolean;
+}
+
+export interface NcsvReceipt {
+  protocol: typeof NCSV_PROTOCOL;
+  version: typeof NCSV_VERSION;
+  jobId: string;
+  headerSha256: string;
+  laneId: number;
+  laneCount: number;
+  stride: number;
+  startIndex: number;
+  endIndexExclusive: number;
+  completed: number;
+  firstNonce: number | null;
+  nextNonce: number;
+  target: string;
+  candidateHits: NcsvCandidateResult[];
+  receiptStatus: "COMPUTED_UNVERIFIED";
+}
+
+const assertUInt32 = (n: number, label: string): void => {
+  if (!Number.isInteger(n) || n < 0 || n > 0xffffffff) {
+    throw new RangeError(label + " must be an unsigned 32-bit integer");
+  }
+};
+
+const assertHex256 = (s: string, label: string): string => {
+  const v = s.toLowerCase().replace(/^0x/, "");
+  if (!/^[0-9a-f]{64}$/.test(v)) throw new TypeError(label + " must be 32-byte hex");
+  return v;
+};
+
+export function allocateLane(
+  jobId: string,
+  headerSha256: string,
+  nonceOrigin: number,
+  laneId: number,
+  laneCount: number,
+  startIndex = 0
+): NcsvLane {
+  assertUInt32(nonceOrigin, "nonceOrigin");
+  if (!jobId.trim()) throw new TypeError("jobId is required");
+  if (!Number.isSafeInteger(laneCount) || laneCount < 1) throw new RangeError("laneCount must be positive");
+  if (!Number.isSafeInteger(laneId) || laneId < 0 || laneId >= laneCount) throw new RangeError("laneId outside laneCount");
+  if (!Number.isSafeInteger(startIndex) || startIndex < 0) throw new RangeError("startIndex must be non-negative");
+  return {
+    jobId,
+    headerSha256: assertHex256(headerSha256, "headerSha256"),
+    nonceOrigin,
+    laneId,
+    laneCount,
+    startIndex,
+    nextIndex: startIndex,
+    completed: 0
+  };
+}
+
+export function nonceAt(lane: Pick<NcsvLane, "nonceOrigin" | "laneId" | "laneCount">, index: number): number {
+  if (!Number.isSafeInteger(index) || index < 0) throw new RangeError("index must be non-negative");
+  return (lane.nonceOrigin + lane.laneId + index * lane.laneCount) % NONCE_SPACE;
+}
+
+export function advanceCheckpoint(cp: NcsvCheckpoint, completed: number): NcsvCheckpoint {
+  if (!Number.isSafeInteger(completed) || completed < 0) throw new RangeError("completed must be non-negative");
+  return { ...cp, completed: cp.completed + completed, nextIndex: cp.nextIndex + completed, sequence: cp.sequence + 1 };
+}
+
+export function validateCheckpoint(cp: NcsvCheckpoint): boolean {
+  try {
+    if (cp.protocol !== NCSV_PROTOCOL || cp.version !== NCSV_VERSION) return false;
+    if (!cp.jobId || !Number.isSafeInteger(cp.sequence) || cp.sequence < 0) return false;
+    if (!Number.isSafeInteger(cp.completed) || cp.completed < 0) return false;
+    if (!Number.isSafeInteger(cp.nextIndex) || cp.nextIndex < cp.startIndex) return false;
+    if (cp.nextIndex - cp.startIndex !== cp.completed) return false;
+    if (cp.laneCount < 1 || cp.laneId < 0 || cp.laneId >= cp.laneCount) return false;
+    assertUInt32(cp.nonceOrigin, "nonceOrigin");
+    assertHex256(cp.headerSha256, "headerSha256");
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export async function sha256(bytes: Uint8Array): Promise<Uint8Array> {
+  const copy = new Uint8Array(bytes);
+  return new Uint8Array(await crypto.subtle.digest("SHA-256", copy));
+}
+
+export async function sha256d(bytes: Uint8Array): Promise<Uint8Array> {
+  return sha256(await sha256(bytes));
+}
+
+const toHex = (bytes: Uint8Array): string =>
+  Array.from(bytes, b => b.toString(16).padStart(2, "0")).join("");
+
+const reverseHexBytes = (hex: string): string =>
+  (hex.match(/.{2}/g) || []).reverse().join("");
+
+export async function evaluateBitcoinHeader(
+  header80: Uint8Array,
+  nonce: number,
+  targetHex: string
+): Promise<NcsvCandidateResult> {
+  if (header80.length !== 80) throw new RangeError("Bitcoin block header must be exactly 80 bytes");
+  assertUInt32(nonce, "nonce");
+  const target = assertHex256(targetHex, "target");
+  const header = new Uint8Array(header80);
+  new DataView(header.buffer, header.byteOffset, header.byteLength).setUint32(76, nonce, true);
+  const digest = await sha256d(header);
+  const digestHex = toHex(digest);
+  const displayedHash = reverseHexBytes(digestHex);
+  const nonceBytes = new Uint8Array(4);
+  new DataView(nonceBytes.buffer).setUint32(0, nonce, true);
+  return {
+    nonce,
+    nonceHexLE: toHex(nonceBytes),
+    digestHex,
+    displayedHash,
+    meetsTarget: BigInt("0x" + displayedHash) <= BigInt("0x" + target)
+  };
+}
+
+export async function scanLane(
+  header80: Uint8Array,
+  lane: NcsvLane,
+  targetHex: string,
+  maxCandidates: number
+): Promise<{ nextLane: NcsvLane; receipt: NcsvReceipt }> {
+  if (header80.length !== 80) throw new RangeError("Bitcoin block header must be exactly 80 bytes");
+  if (!Number.isSafeInteger(maxCandidates) || maxCandidates < 0) throw new RangeError("maxCandidates must be non-negative");
+  const headerSha = toHex(await sha256(header80));
+  if (headerSha !== lane.headerSha256) throw new Error("Header identity mismatch: lane cannot be reused for a different job header");
+
+  const hits: NcsvCandidateResult[] = [];
+  const startIndex = lane.nextIndex;
+  for (let j = 0; j < maxCandidates; j++) {
+    const index = startIndex + j;
+    if (index >= NONCE_SPACE) break;
+    const nonce = nonceAt(lane, index);
+    const result = await evaluateBitcoinHeader(header80, nonce, targetHex);
+    if (result.meetsTarget) hits.push(result);
+  }
+  const completed = Math.min(maxCandidates, Math.max(0, NONCE_SPACE - startIndex));
+  const nextLane = { ...lane, nextIndex: startIndex + completed, completed: lane.completed + completed };
+  const receipt: NcsvReceipt = {
+    protocol: NCSV_PROTOCOL,
+    version: NCSV_VERSION,
+    jobId: lane.jobId,
+    headerSha256: lane.headerSha256,
+    laneId: lane.laneId,
+    laneCount: lane.laneCount,
+    stride: lane.laneCount,
+    startIndex,
+    endIndexExclusive: nextLane.nextIndex,
+    completed,
+    firstNonce: completed ? nonceAt(lane, startIndex) : null,
+    nextNonce: nextLane.nextIndex < NONCE_SPACE ? nonceAt(lane, nextLane.nextIndex) : 0,
+    target: assertHex256(targetHex, "target"),
+    candidateHits: hits,
+    receiptStatus: "COMPUTED_UNVERIFIED"
+  };
+  return { nextLane, receipt };
+}
+
+export async function independentlyVerifyReceipt(
+  header80: Uint8Array,
+  receipt: NcsvReceipt
+): Promise<boolean> {
+  if (header80.length !== 80 || receipt.protocol !== NCSV_PROTOCOL || receipt.version !== NCSV_VERSION) return false;
+  if (toHex(await sha256(header80)) !== receipt.headerSha256) return false;
+  if (receipt.completed !== receipt.endIndexExclusive - receipt.startIndex) return false;
+  if (receipt.stride !== receipt.laneCount || receipt.laneId < 0 || receipt.laneId >= receipt.laneCount) return false;
+  for (const hit of receipt.candidateHits) {
+    const replay = await evaluateBitcoinHeader(header80, hit.nonce, receipt.target);
+    if (!replay.meetsTarget || replay.digestHex !== hit.digestHex || replay.displayedHash !== hit.displayedHash) return false;
+  }
+  return true;
+}
