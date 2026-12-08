@@ -1,0 +1,37 @@
+name: NCSV Engine and Mesh Client CI
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "src/engine/ncsv1_6.ts"
+      - "src/integrations/cryptic/mesh-client.ts"
+      - "src/components/MiningWorkspace.tsx"
+      - "tests/ncsv1_6.test.mjs"
+      - ".github/workflows/ncsv-engine-ci.yml"
+  push:
+    branches: ["feat/ncsv-1.6-integration"]
+    paths:
+      - "src/engine/ncsv1_6.ts"
+      - "src/integrations/cryptic/mesh-client.ts"
+      - "src/components/MiningWorkspace.tsx"
+      - "tests/ncsv1_6.test.mjs"
+      - ".github/workflows/ncsv-engine-ci.yml"
+permissions:
+  contents: read
+jobs:
+  ncsv:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Install project dependencies
+        run: npm install --no-audit --no-fund
+      - name: NCSV lane and receipt replay tests
+        run: npx tsx --test tests/ncsv1_6.test.mjs
+      - name: Type-check NCSV and mesh status client
+        run: npx tsc --noEmit --target ES2022 --module ESNext --moduleResolution bundler --lib ES2022,DOM --skipLibCheck --types vite/client src/engine/ncsv1_6.ts src/integrations/cryptic/mesh-client.ts
+      - name: Compile accessible mesh component
+        run: npx esbuild src/components/MiningWorkspace.tsx --loader:.tsx=tsx --format=esm --outfile=/tmp/MiningWorkspace.js --external:react --external:../integrations/cryptic/mesh-client --external:../engine/accessibilityKernel
