@@ -14,7 +14,7 @@ Set the frontend build variable:
 VITE_NEXUS_MESH_API_URL=https://your-authorized-mesh-host
 ```
 
-The client requests `GET /v1/mesh/status`. The endpoint is implemented on the CRYPTIC Neutronality integration branch in PR #57 as a local-ledger-only projection. It returns DEGRADED/YELLOW with no registered mining profiles, mint disabled, and replay verification unavailable until real adapters register. For a separate browser origin, the local service requires an exact NEXUS_MESH_ALLOWED_ORIGIN setting; wildcard CORS is not supported. Remote use still requires an explicitly authorized TLS tunnel. The browser client sends no credentials.
+The client requests `GET /v1/mesh/status`. The endpoint is implemented on the CRYPTIC Neutronality integration branch in PR #57. Schema 1.1 adds aggregate device-node counts. Authenticated `GET /v1/nodes` returns the detailed inventory; `GET /v1/nodes/alerts` returns state-change and repository-revision alerts. Nodes report a checked-out commit on each signed heartbeat, so the next heartbeat after `git pull` emits a `mesh.node.software_revision_changed` event. The endpoint still reports DEGRADED/YELLOW with no mining profiles, mint disabled, and replay verification unavailable until real adapters register. For a separate browser origin, the local service requires an exact NEXUS_MESH_ALLOWED_ORIGIN setting; wildcard CORS is not supported. Remote use still requires an explicitly authorized TLS tunnel. The browser client sends no credentials.
 
 ## Response schema 1.0
 
