@@ -10,7 +10,7 @@
     "preview": "vite preview",
     "clean": "rm -rf dist server.js",
     "lint": "tsc --noEmit",
-    "test": "tsx --test tests/security.test.mjs",
+    "test": "tsx --test tests/security.test.mjs tests/ncsv1_6.test.mjs",
     "verify": "node scripts/verify.mjs"
   },
   "dependencies": {

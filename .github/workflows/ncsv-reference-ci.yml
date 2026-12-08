@@ -1,0 +1,27 @@
+name: NCSV Reference Engine CI
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "src/engine/ncsv1_6.ts"
+      - "tests/ncsv1_6.test.mjs"
+      - ".github/workflows/ncsv-reference-ci.yml"
+  push:
+    branches: ["feat/ncsv-1.6-integration"]
+    paths:
+      - "src/engine/ncsv1_6.ts"
+      - "tests/ncsv1_6.test.mjs"
+      - ".github/workflows/ncsv-reference-ci.yml"
+permissions:
+  contents: read
+jobs:
+  reference-engine:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Run NCSV-1.6 known behavior and receipt replay tests
+        run: npx --yes --package=tsx@4.21.0 tsx --test tests/ncsv1_6.test.mjs
