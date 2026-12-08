@@ -112,7 +112,8 @@ export function validateCheckpoint(cp: NcsvCheckpoint): boolean {
     if (!Number.isSafeInteger(cp.completed) || cp.completed < 0) return false;
     if (!Number.isSafeInteger(cp.nextIndex) || cp.nextIndex < cp.startIndex) return false;
     if (cp.nextIndex - cp.startIndex !== cp.completed) return false;
-    if (cp.laneCount < 1 || (cp.laneCount & (cp.laneCount - 1)) !== 0 || cp.laneId < 0 || cp.laneId >= cp.laneCount) return false;\n    if (cp.nextIndex > NONCE_SPACE / cp.laneCount) return false;
+    if (cp.laneCount < 1 || (cp.laneCount & (cp.laneCount - 1)) !== 0 || cp.laneId < 0 || cp.laneId >= cp.laneCount) return false;
+    if (cp.nextIndex > NONCE_SPACE / cp.laneCount) return false;
     assertUInt32(cp.nonceOrigin, "nonceOrigin");
     assertHex256(cp.headerSha256, "headerSha256");
     return true;
