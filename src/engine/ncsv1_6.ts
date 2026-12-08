@@ -79,9 +79,9 @@ export function allocateLane(
 ): NcsvLane {
   assertUInt32(nonceOrigin, "nonceOrigin");
   if (!jobId.trim()) throw new TypeError("jobId is required");
-  if (!Number.isSafeInteger(laneCount) || laneCount < 1) throw new RangeError("laneCount must be positive");
+  if (!Number.isSafeInteger(laneCount) || laneCount < 1 || (laneCount & (laneCount - 1)) !== 0) throw new RangeError("laneCount must be a positive power of two so modulo-2^32 lanes form a disjoint partition");
   if (!Number.isSafeInteger(laneId) || laneId < 0 || laneId >= laneCount) throw new RangeError("laneId outside laneCount");
-  if (!Number.isSafeInteger(startIndex) || startIndex < 0) throw new RangeError("startIndex must be non-negative");
+  if (!Number.isSafeInteger(startIndex) || startIndex < 0 || startIndex > NONCE_SPACE / laneCount) throw new RangeError("startIndex outside lane capacity");
   return {
     jobId,
     headerSha256: assertHex256(headerSha256, "headerSha256"),
@@ -111,7 +111,7 @@ export function validateCheckpoint(cp: NcsvCheckpoint): boolean {
     if (!Number.isSafeInteger(cp.completed) || cp.completed < 0) return false;
     if (!Number.isSafeInteger(cp.nextIndex) || cp.nextIndex < cp.startIndex) return false;
     if (cp.nextIndex - cp.startIndex !== cp.completed) return false;
-    if (cp.laneCount < 1 || cp.laneId < 0 || cp.laneId >= cp.laneCount) return false;
+    if (cp.laneCount < 1 || (cp.laneCount & (cp.laneCount - 1)) !== 0 || cp.laneId < 0 || cp.laneId >= cp.laneCount) return false;\n    if (cp.nextIndex > NONCE_SPACE / cp.laneCount) return false;
     assertUInt32(cp.nonceOrigin, "nonceOrigin");
     assertHex256(cp.headerSha256, "headerSha256");
     return true;
@@ -174,12 +174,12 @@ export async function scanLane(
   const startIndex = lane.nextIndex;
   for (let j = 0; j < maxCandidates; j++) {
     const index = startIndex + j;
-    if (index >= NONCE_SPACE) break;
+    if (index >= NONCE_SPACE / lane.laneCount) break;
     const nonce = nonceAt(lane, index);
     const result = await evaluateBitcoinHeader(header80, nonce, targetHex);
     if (result.meetsTarget) hits.push(result);
   }
-  const completed = Math.min(maxCandidates, Math.max(0, NONCE_SPACE - startIndex));
+  const completed = Math.min(maxCandidates, Math.max(0, NONCE_SPACE / lane.laneCount - startIndex));
   const nextLane = { ...lane, nextIndex: startIndex + completed, completed: lane.completed + completed };
   const receipt: NcsvReceipt = {
     protocol: NCSV_PROTOCOL,
@@ -193,7 +193,7 @@ export async function scanLane(
     endIndexExclusive: nextLane.nextIndex,
     completed,
     firstNonce: completed ? nonceAt(lane, startIndex) : null,
-    nextNonce: nextLane.nextIndex < NONCE_SPACE ? nonceAt(lane, nextLane.nextIndex) : 0,
+    nextNonce: nextLane.nextIndex < NONCE_SPACE / lane.laneCount ? nonceAt(lane, nextLane.nextIndex) : 0,
     target: assertHex256(targetHex, "target"),
     candidateHits: hits,
     receiptStatus: "COMPUTED_UNVERIFIED"
